@@ -24,6 +24,7 @@ import {
   prescription,
   progressionRank,
   routineFor,
+  routineIdFor,
   sessionCounts,
   streakInfo,
   suggestion,
@@ -34,7 +35,7 @@ import {
   weeklyMax,
   weightTrend,
 } from "./logic.js";
-import { LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
+import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
@@ -362,12 +363,12 @@ function formatClock(seconds) {
 function renderHoy() {
   const iso = today();
   const routine = currentRoutine(iso);
-  const head = `<div class="kicker"><h1>${esc(formatDay(iso))}</h1></div>${renderCreatina(true)}`;
+  const head = `<div class="head"><h1>${esc(formatDay(iso))}</h1></div>${weekStrip(iso, 1)}`;
   if (!routine) {
     const next = nextTraining(iso, state.planStart || PLAN_START, state.routineOverride);
     const info = streakInfo(state, iso);
-    const warn = info.missedInARow >= 1 ? `<p class="banner">${esc(PHRASES.neverTwo)} ${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."}</p>` : "";
-    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p class="muted">El próximo es el ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p></section>`;
+    const warn = info.missedInARow >= 1 ? `<p class="banner">${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."} ${esc(PHRASES.neverTwo)}</p>` : "";
+    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p>El próximo: ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p></section>${renderCreatina()}`;
   }
   const session = state.sessions.find((s) => s.date === iso);
   const started = sessionCounts(session);
@@ -377,7 +378,6 @@ function renderHoy() {
   const allDone = firstGap(session, routine) == null && started;
   const prev = lastSets(state.sessions, ex.id, iso);
   const hint = suggestion(ex, prev);
-  const quote = !started ? `<p class="quote">${esc(PHRASES.ritual)}</p>` : "";
   const dots = routine.exercises
     .map((item, index) => {
       const n = session?.exercises?.[item.id]?.sets?.length || 0;
@@ -408,7 +408,7 @@ function renderHoy() {
     ? `<p class="small muted">La vez pasada: ${prev
         .map((set) => (ex.metric === "sec" ? `${set.reps} s` : `${fmtKg(set.kg)} × ${set.reps}`))
         .join(", ")}</p>`
-    : `<p class="small muted">Primera vez con este ejercicio. Elegí un peso que te deje 2 repeticiones en reserva.</p>`;
+    : `<p class="small muted">Primera vez. Dejá 2 reps en reserva.</p>`;
   const editor = showEditor
     ? `<div data-current-set>
         <p><strong>Serie ${editorIndex + 1} de ${ex.sets}</strong></p>
@@ -432,23 +432,26 @@ function renderHoy() {
         ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
       </div>`
     : `<p><strong>Ejercicio listo.</strong></p>`;
-  const finished = allDone ? `<p class="quote">Sesión anotada. ${esc(PHRASES.minimum)}</p>` : "";
+  const finished = allDone ? `<p class="done-line">Sesión anotada.</p>` : "";
+  const warm = ui.exercise === 0 && !started ? `<p class="small">Calor: 10 min de bici.</p>` : "";
+  const how = fold("Cómo se hace", `<ul class="cues">${ex.cues.map((cue) => `<li>${esc(cue)}</li>`).join("")}</ul>`);
   return `${restBar()}${head}
     <div class="row"><strong>Rutina ${esc(routine.id)}</strong>
       <button type="button" class="text-btn" data-action="toggle-routine">Cambiar a ${routine.id === "A" ? "B" : "A"}</button>
     </div>
     <div class="dots">${dots}</div>
-    ${quote}${finished}${banner}
+    ${finished}${banner}
     <section class="card" data-current-exercise="${esc(ex.id)}" data-sets="${ex.sets}" data-metric="${ex.metric || "reps"}" data-rep-max="${ex.repMax}">
       <div class="figure">${drawing(ex.id)}</div>
       <h2>${esc(ex.name)}</h2>
-      <p>${esc(prescription(ex))} · descanso ${ex.restSec} s</p>
-      <ul class="cues">${ex.cues.map((cue) => `<li>${esc(cue)}</li>`).join("")}</ul>
+      <p class="rx"><b>${esc(prescription(ex))}</b> · ${ex.restSec} s</p>
+      ${warm}
+      ${how}
       ${lastLine}
       ${doneRows}
       ${editor}
     </section>
-    ${ui.exercise === 0 && !started ? `<p class="small muted">Entrada en calor: 10 minutos de bici y una serie liviana de 8 antes de cada ejercicio.</p>` : ""}`;
+    ${renderCreatina()}`;
 }
 
 function visibleCopy(text) {
@@ -463,33 +466,98 @@ function visibleCopy(text) {
 
 function optionChip(group, option, pressed, portion) {
   const amount = portion || option;
-  const zero = !amount.kcal && !amount.p;
-  const macros = zero ? esc(amount.porcion) : `${esc(amount.porcion)} · ${fmtInt(amount.kcal)} kcal · ${fmtNum(amount.p)} g`;
   return `<button type="button" class="chip" data-eslabon="${esc(group)}" data-id="${esc(option.id)}" aria-pressed="${pressed}">
     <b>${esc(option.name)}</b>
-    <small>${macros}</small>
+    <small>${esc(amount.porcion || "")}</small>
   </button>`;
 }
 
-function renderCreatina(compact) {
+function fold(summary, inner) {
+  if (!inner) return "";
+  return `<details class="fold"><summary>${summary}</summary><div class="fold-body">${inner}</div></details>`;
+}
+
+function slicePath(start, end, r = 76, cx = 100, cy = 100) {
+  const point = (deg) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  const [x1, y1] = point(start);
+  const [x2, y2] = point(end);
+  const large = end - start > 180 ? 1 : 0;
+  return `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+}
+
+function weekStrip(anchor, weeks) {
+  const start = state.planStart || PLAN_START;
+  const monday = weekStart(anchor);
+  const names = ["L", "M", "X", "J", "V", "S"];
+  const rows = [];
+  for (let w = 0; w < weeks; w++) {
+    const cells = [];
+    for (let i = 0; i < 6; i++) {
+      const iso = addDays(monday, w * 7 + i);
+      const wd = weekday(iso);
+      const routine = wd === 6 ? null : routineIdFor(iso, start, state.routineOverride);
+      const mark = wd === 6 ? "libre" : routine || "";
+      const cls = ["slot", wd === 6 ? "is-free" : routine ? `is-${routine}` : "is-off", iso === anchor ? "is-today" : ""]
+        .filter(Boolean)
+        .join(" ");
+      cells.push(`<div class="${cls}"><span>${names[i]}</span><b>${mark || "·"}</b></div>`);
+    }
+    rows.push(`<div class="cal">${cells.join("")}</div>`);
+  }
+  const label = weeks > 1 ? "Semanas A-B-A y B-A-B. Sábado libre." : "Esta semana. Sábado libre.";
+  return `<div class="cals" role="img" aria-label="${label}">${rows.join("")}</div>`;
+}
+
+function ladder() {
+  const upper = EXERCISES["press-pecho"].increment;
+  const legs = EXERCISES.prensa.increment;
+  return `<div class="ladder" role="img" aria-label="De 8 a 12 repeticiones, después subís ${fmtKg(upper)} kg arriba o ${fmtKg(legs)} kg en piernas">
+    <div class="ladder-range"><span>8</span><svg viewBox="0 0 72 16" aria-hidden="true"><line x1="2" y1="8" x2="58" y2="8" stroke="currentColor" stroke-width="2.4"/><polyline points="50,3 62,8 50,13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg><span>12</span></div>
+    <div class="jumps"><span class="jump"><b>+${fmtKg(upper)} kg</b> arriba</span><span class="jump"><b>+${fmtKg(legs)} kg</b> piernas</span></div>
+  </div>`;
+}
+
+function ring(value, max, id, caption) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(1, max ? value / max : 0));
+  const dash = (pct * c).toFixed(1);
+  const arc = pct > 0 ? `<circle class="ring-val" cx="32" cy="32" r="${r}" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>` : "";
+  return `<div class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="ring-track" cx="32" cy="32" r="${r}"/>${arc}</svg><div><strong id="${id}">${caption}</strong></div></div>`;
+}
+
+function plateSvg(draft) {
+  const cuts = [
+    ["proteina", "seg-pro", 2, 124],
+    ["carbohidrato", "seg-carb", 128, 220],
+    ["verdura", "seg-veg", 224, 312],
+    ["extra", "seg-fat", 316, 356],
+  ];
+  const paths = cuts
+    .map(([id, cls, a, b]) => `<path class="seg ${cls}${draft[id] ? " on" : ""}" d="${slicePath(a, b)}"/>`)
+    .join("");
+  const key = cuts
+    .map(([id]) => {
+      const group = eslabon(data, id);
+      const picked = group.options.find((item) => item.id === draft[id]);
+      return `<li class="${picked ? "on" : ""}"><i class="swatch seg-${id === "proteina" ? "pro" : id === "carbohidrato" ? "carb" : id === "verdura" ? "veg" : "fat"}"></i>${esc(picked?.name || group.label)}</li>`;
+    })
+    .join("");
+  return `<div class="plate-wrap"><svg class="plate-svg" viewBox="0 0 200 200" role="img" aria-label="Plato: proteína, carbohidrato, verdura y aceite">${paths}<circle class="plate-core" cx="100" cy="100" r="34"/></svg><ul class="plate-key">${key}</ul></div>`;
+}
+
+function renderCreatina() {
   if (!data?.suplementos?.creatina) return "";
   const item = data.suplementos.creatina;
   const day = state.meals[today()] || blankMeals();
   const pressed = day.creatina ? "true" : "false";
-  const button = `<button type="button" class="text-btn" id="creatina-check" data-action="creatina" aria-pressed="${pressed}">${day.creatina ? "Hoy la tomé" : "Marcar que la tomé"}</button>`;
-  if (compact) {
-    return `<section class="card" id="creatina">
-      <div class="row"><div><strong>${esc(item.name)}</strong><p class="small muted">${item.dose_g_day[0]} a ${item.dose_g_day[1]} g por día. Recomendado: ${item.recommended_g} g.</p></div>${button}</div>
-      <p class="small">${esc(item.blood_test_note)}</p>
-    </section>`;
-  }
-  return `<section class="card" id="creatina">
-    <div class="row"><h2>${esc(item.name)}</h2>${button}</div>
-    <p>${item.dose_g_day[0]} a ${item.dose_g_day[1]} g por día. Recomendado: ${item.recommended_g} g.</p>
-    <p class="small">${esc(item.when)}</p>
-    <p class="small">${esc(item.loading_note)}</p>
-    <p class="small">${esc(item.blood_test_note)}</p>
-    <details><summary>De dónde sale</summary><p class="small">${esc(item.evidence)}</p><p class="small"><a href="${esc(item.source.href)}">${esc(item.source.title)}</a></p></details>
+  const why = `<p>${item.dose_g_day[0]} a ${item.dose_g_day[1]} g. ${esc(item.when)}</p><p>${esc(item.loading_note)}</p><p>${esc(item.blood_test_note)}</p><p><a href="${esc(item.source.href)}">${esc(item.source.title)}</a></p>`;
+  return `<section class="slim" id="creatina">
+    <div class="row"><strong>Creatina · ${item.recommended_g} g</strong><button type="button" class="text-btn" id="creatina-check" data-action="creatina" aria-pressed="${pressed}">${day.creatina ? "Hoy la tomé" : "Marcar que la tomé"}</button></div>
+    ${fold("Por qué", why)}
   </section>`;
 }
 
@@ -503,25 +571,26 @@ function renderComidas() {
   const target = targetsFor(kind, data);
   const label = kind === "training" ? "Porciones de entreno" : "Porciones de descanso";
   const tennis = ![1, 3, 5].includes(weekday(iso))
-    ? `<p style="margin:8px 0"><button type="button" class="text-btn" data-action="tennis" aria-pressed="${day.asTraining ? "true" : "false"}">${day.asTraining ? "Usando porciones de entreno" : "Hoy jugué tenis o pádel"}</button></p>`
+    ? `<p class="tennis"><button type="button" class="text-btn" data-action="tennis" aria-pressed="${day.asTraining ? "true" : "false"}">${day.asTraining ? "Usando porciones de entreno" : "Hoy jugué tenis o pádel"}</button></p>`
     : "";
-  const intro = visibleCopy(data.targets.note);
+  const trainKcal = data.targets.kcal_training;
+  const restKcal = data.targets.kcal_rest;
   return `<section class="score">
-      <div class="kicker"><h1>Comidas</h1><span class="muted">${esc(formatDay(iso))}</span></div>
+      <div class="head"><h1>Comidas</h1><span class="muted">${esc(formatDay(iso))}</span></div>
       <p class="small">${esc(label)} · ${totals.eaten} de ${target.meals}</p>
-      <div class="meters">
-        <div class="meter"><span>Proteína</span><strong id="total-protein">${fmtNum(totals.p)} / ${target.protein} g</strong><div class="bar"><span style="width:${Math.min(100, (totals.p / target.protein) * 100)}%"></span></div></div>
-        <div class="meter"><span>Calorías</span><strong id="total-kcal">${fmtInt(totals.kcal)} / ${fmtInt(target.kcal)}</strong><div class="bar"><span style="width:${Math.min(100, (totals.kcal / target.kcal) * 100)}%"></span></div></div>
+      <div class="rings">
+        ${ring(totals.p, target.protein, "total-protein", `${fmtNum(totals.p)} / ${target.protein} g`)}
+        ${ring(totals.kcal, target.kcal, "total-kcal", `${fmtInt(totals.kcal)} / ${fmtInt(target.kcal)}`)}
       </div>
+      <p class="legend">${fmtInt(trainKcal)} entreno · ${fmtInt(restKcal)} descanso · ~${target.protein} g proteína</p>
     </section>
-    ${renderCreatina(false)}
-    <p class="small muted">${esc(intro)}</p>
     ${tennis}
     ${renderBuilder(kind, day)}
     ${renderLoggedPlates(day, kind)}
     ${renderComboMeal("desayuno", "Desayuno", day)}
     ${renderComboMeal("merienda", "Merienda", day)}
-    <p class="small muted">${esc(data.assembly.almuerzo_cena.description)} ${esc(data.assembly.desayuno_merienda.description)}</p>
+    ${renderCreatina()}
+    ${fold("Por qué", `<p>${esc(visibleCopy(data.targets.note))}</p>`)}
     ${renderReference()}`;
 }
 
@@ -539,27 +608,30 @@ function renderBuilder(kind, day) {
           return optionChip(group.id, option, draft[group.id] === option.id, portion);
         })
         .join("");
-      const recipe =
-        group.id === "carbohidrato"
-          ? group.options
-              .filter((option) => option.cooking && option.id === "lentejas")
-              .map((option) => `<p class="small" data-recipe="${esc(option.id)}"><strong>${esc(option.name)}.</strong> ${esc(visibleCopy(option.cooking))}</p>`)
-              .join("")
+      const extra =
+        group.id === "verdura"
+          ? fold("Por qué", `<p>${esc(group.options[0].note)}</p>`)
           : "";
-      const vegNote = group.id === "verdura" ? `<p class="small muted">${esc(group.options[0].note)}</p>` : "";
-      return `<h3 class="small">${esc(group.label)}</h3><div class="chips">${chips}</div>${vegNote}${recipe}`;
+      return `<h3 class="small">${esc(group.label)}</h3><div class="chips">${chips}</div>${extra}`;
     })
     .join("");
-  const halfNote = live.half ? `<p class="banner">${esc(lentil.protein_rule.note)}</p>` : "";
+  const lentilOn = draft.carbohidrato === "lentejas";
+  const cookLine = lentilOn
+    ? `<p class="cook-line" data-recipe="lentejas">Herví 20 a 25 minutos.</p>${fold("Cómo se hace", `<p>${esc(lentil.cooking)}</p>`)}`
+    : "";
+  const halfNote = live.half
+    ? `<p class="banner">Media porción de proteína.</p>${fold("Por qué", `<p>${esc(lentil.protein_rule.note)}</p>`)}`
+    : "";
   const bothNote = blocked
-    ? `<p class="banner" id="lentil-warn">${esc(data.rules.lentejas_not_both_meals)} ${esc(lentil.protein_rule.not_both_meals_note)}</p>`
+    ? `<p class="banner" id="lentil-warn">${esc(data.rules.lentejas_not_both_meals)}</p>${fold("Por qué", `<p>${esc(lentil.protein_rule.not_both_meals_note)}</p>`)}`
     : "";
   return `<section class="card">
-    <h2>Armá un plato</h2>
-    <p>${esc(data.assembly.almuerzo_cena.description)} El total de este plato se actualiza al toque.</p>
+    <h2>Plato</h2>
+    ${plateSvg(draft)}
     ${halfNote}${bothNote}
     ${groups}
-    <p id="plate-kcal"><strong>Este plato: ${fmtInt(live.kcal)} kcal · <span id="plate-protein">${fmtNum(live.p)} g</span></strong></p>
+    ${cookLine}
+    <p class="plate-total" id="plate-kcal"><strong>${fmtInt(live.kcal)} kcal · <span id="plate-protein">${fmtNum(live.p)} g</span></strong></p>
     ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
     <button type="button" class="go" data-action="log-plate">${blocked ? "No van dos platos de lentejas" : "Anotar plato"}</button>
   </section>`;
@@ -586,25 +658,29 @@ function renderComboMeal(id, title, day) {
   if (entry.skipped) {
     const on = day.extras?.includes(makeup.id);
     return `<section class="card"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="unskip" data-meal="${id}">Elegir</button></div>
-      <p>${esc(visibleCopy(data.rules.skip_meal))}</p>
+      <p>Recuperá la proteína.</p>
       <button type="button" class="chip" data-action="extra" data-id="${makeup.id}" aria-pressed="${on}"><b>${esc(makeup.name)}</b><small>${fmtInt(makeup.kcal)} kcal · ${fmtNum(makeup.p)} g</small></button>
+      ${fold("Por qué", `<p>${esc(visibleCopy(data.rules.skip_meal))}</p>`)}
     </section>`;
   }
+  const picked = combos(data).find((combo) => combo.id === entry.combo);
+  const how = picked
+    ? fold(
+        "Cómo se hace",
+        `${visibleCopy(picked.cooking) ? `<p>${esc(visibleCopy(picked.cooking))}</p>` : ""}${visibleCopy(picked.note) ? `<p>${esc(visibleCopy(picked.note))}</p>` : ""}`,
+      )
+    : "";
   const buttons = combos(data)
-    .map((combo) => {
-      const cook = visibleCopy(combo.cooking);
-      const note = visibleCopy(combo.note);
-      return `<button type="button" class="combo" data-meal="${id}" data-combo="${esc(combo.id)}" aria-pressed="${entry.combo === combo.id}">
+    .map(
+      (combo) => `<button type="button" class="combo" data-meal="${id}" data-combo="${esc(combo.id)}" aria-pressed="${entry.combo === combo.id}">
         <b>${esc(combo.name)}</b>
-        <span>${fmtInt(combo.kcal)} kcal · ${fmtNum(combo.protein_g)} g de proteína</span>
+        <span>${fmtInt(combo.kcal)} kcal · ${fmtNum(combo.protein_g)} g</span>
         <span class="small">${combo.items.map((item) => esc(item.portion_label)).join(" + ")}</span>
-        ${cook ? `<span class="small">${esc(cook)}</span>` : ""}
-        ${note ? `<span class="small">${esc(note)}</span>` : ""}
-      </button>`;
-    })
+      </button>`,
+    )
     .join("");
   return `<section class="card"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="skip-meal" data-meal="${id}">Me la salteé</button></div>
-    <p class="small muted">${esc(data.assembly.desayuno_merienda.description)}</p>${buttons}</section>`;
+    ${buttons}${how}</section>`;
 }
 
 function renderFreeDay(day) {
@@ -617,15 +693,13 @@ function renderFreeDay(day) {
     )
     .join("");
   const free = data.rules.free_day;
-  return `<div class="kicker"><h1>Sábado</h1></div>
-    <p class="quote">Día libre. No pesás ni contás.</p>
-    <ul class="clean">
-      <li>${esc(free.keep_one_protein_meal)}</li>
-      <li>${esc(free.next_day)}</li>
-      <li>${esc(free.creatine)}</li>
-    </ul>
-    ${renderCreatina(false)}
+  const iso = today();
+  return `<div class="head"><h1>Sábado</h1></div>
+    ${weekStrip(iso, 1)}
+    <p class="lead">Día libre. No pesás ni contás.</p>
+    ${fold("Por qué", `<p>${esc(free.keep_one_protein_meal)}</p><p>${esc(free.next_day)}</p><p>${esc(free.creatine)}</p>`)}
     <section class="card"><h2>Desayuno, si querés</h2>${buttons}</section>
+    ${renderCreatina()}
     ${renderReference()}`;
 }
 
@@ -707,33 +781,31 @@ function renderProgreso() {
     .map((row) => `<tr><td>${esc(formatDay(row.week))}</td><td>${fmtKg(row.kg)}</td><td>${row.reps}</td><td>${fmtKg(row.epley)}</td></tr>`)
     .join("");
   const name = rank.find((row) => row.id === selected)?.name || "Ejercicio";
-  return `<div class="kicker"><h1>Progreso</h1></div>
+  const historyBlock = `${
+    weekRows
+      ? `<h3 class="small">Por semana</h3><table><thead><tr><th>Semana</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${weekRows}</tbody></table>`
+      : ""
+  }${history ? `<h3 class="small">Días</h3><table><thead><tr><th>Día</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${history}</tbody></table>` : ""}`;
+  return `<div class="head"><h1>Progreso</h1></div>
     ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
     <section class="card">
-      <h2>Peso en ayunas</h2>
-      <p class="small muted">${esc(delta)}</p>
-      <div class="row" style="margin-top:8px">
-        <input id="weight-input" class="grow" inputmode="decimal" value="${saved ? esc(fmtKg(saved.kg)) : ""}" placeholder="kg" autocomplete="off">
-        <button type="button" class="go" style="width:auto;margin:0" data-action="save-weight">Anotar</button>
+      <h2>Peso</h2>
+      <p class="small">${esc(delta)}</p>
+      <div class="row weigh">
+        <input id="weight-input" class="grow" inputmode="decimal" value="${saved ? esc(fmtKg(saved.kg)) : ""}" placeholder="kg" autocomplete="off" aria-label="Peso en kilos">
+        <button type="button" class="go" data-action="save-weight">Anotar</button>
       </div>
       ${lineChart(trend.rows.map((row) => row.kg))}
     </section>
-    <section class="card"><h2>Ranking</h2><p class="small muted">1RM estimado con Epley. El que más subió, arriba.</p>${rankHtml}</section>
+    <section class="card">
+      <h2>Cargas</h2>
+      ${rankHtml}
+      ${fold("Por qué", "<p>1RM estimado con Epley. El que más subió, arriba.</p>")}
+    </section>
     <section class="card">
       <h2>${esc(name)}</h2>
       ${lineChart(series.map((row) => row.best.e))}
-      <h3 class="small">Máximo de cada semana</h3>
-      ${
-        weekRows
-          ? `<table><thead><tr><th>Semana</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${weekRows}</tbody></table>`
-          : `<p class="small muted">Sin cargas todavía.</p>`
-      }
-      <h3 class="small">Historial</h3>
-      ${
-        history
-          ? `<table><thead><tr><th>Día</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${history}</tbody></table>`
-          : ""
-      }
+      ${historyBlock ? fold("Historial", historyBlock) : `<p class="small muted">Sin cargas todavía.</p>`}
     </section>`;
 }
 
@@ -741,12 +813,21 @@ function renderConstancia() {
   const iso = today();
   const info = streakInfo(state, iso);
   const start = state.planStart || PLAN_START;
-  const from = start > addDays(iso, -21) ? start : addDays(iso, -21);
-  const recent = plannedDays(from, iso).slice(-6);
-  const pills = recent
-    .map((day) => {
-      const status = info.done.has(day) ? "Hecho" : day === iso ? "Hoy" : day > iso ? "Viene" : "Falta";
-      return `<div class="card" style="margin:0;padding:8px"><strong>${esc(formatDay(day).split(" ")[0])}</strong><div class="small">${status}</div></div>`;
+  const all = plannedDays(start, addDays(iso, 21));
+  const found = all.findIndex((day) => day >= iso);
+  const idx = found < 0 ? all.length : found;
+  const recent = all.slice(Math.max(0, idx - 2), Math.max(0, idx - 2) + 6);
+  const letters = { 1: "L", 3: "X", 5: "V" };
+  const nodes = recent
+    .map((day, index) => {
+      const done = info.done.has(day);
+      const miss = day < iso && !done;
+      const cls = done ? "hit" : miss ? "miss" : day === iso ? "today" : "wait";
+      const link =
+        index === 0
+          ? ""
+          : `<i class="chain-link${miss && recent[index - 1] < iso && !info.done.has(recent[index - 1]) ? " gap" : ""}"></i>`;
+      return `${link}<div class="node ${cls}"><span>${letters[weekday(day)] || ""}</span></div>`;
     })
     .join("");
   const warn =
@@ -757,33 +838,84 @@ function renderConstancia() {
         : info.streak
           ? "Seguís en ritmo."
           : "Con una sesión arranca.";
-  return `<div class="kicker"><h1>Constancia</h1></div>
-    <p class="big-num">${info.streak}</p>
-    <p>sesiones seguidas. ${esc(warn)}</p>
-    <p class="phrase">${esc(PHRASES.ritual)}</p>
-    <p class="quote">${esc(PHRASES.neverTwo)}</p>
-    <p class="quote">${esc(PHRASES.minimum)}</p>
-    <div class="chips">${pills}</div>`;
+  return `<div class="head"><h1>Constancia</h1></div>
+    <p class="streak-count"><b>${info.streak}</b> seguidas. ${esc(warn)}</p>
+    <div class="chain${info.missedInARow >= 2 ? " broke" : ""}" role="img" aria-label="${info.streak} sesiones seguidas">${nodes}</div>
+    <p class="rule-line">${esc(PHRASES.neverTwo)}</p>
+    ${fold("Por qué", `<p>${esc(PHRASES.ritual)}</p><p>${esc(PHRASES.minimum)}</p>`)}`;
+}
+
+function targetBoard() {
+  const train = data.targets.kcal_training;
+  const rest = data.targets.kcal_rest;
+  const protein = data.targets.protein_g_day;
+  const width = Math.round((rest / train) * 100);
+  return `<div class="kcal-bars" role="img" aria-label="${fmtInt(train)} en entreno, ${fmtInt(rest)} en descanso, ${protein} gramos de proteína">
+    <div class="kcal-row"><span>Entreno</span><div class="track"><i style="width:100%"></i></div><b>${fmtInt(train)}</b></div>
+    <div class="kcal-row"><span>Descanso</span><div class="track"><i style="width:${width}%"></i></div><b>${fmtInt(rest)}</b></div>
+    <p class="legend">~${protein} g proteína</p>
+  </div>`;
+}
+
+function portionBoard() {
+  const carbs = eslabon(data, "carbohidrato").options.filter((item) => item.portion_training_g && item.portion_rest_g);
+  const rows = carbs
+    .map((item) => {
+      const width = Math.max(8, Math.round((item.portion_rest_g / item.portion_training_g) * 100));
+      return `<div class="portion">
+        <span class="portion-name">${esc(item.name)}</span>
+        <span class="chip-static is-train">${esc(item.portion_training_label)}</span>
+        <div class="track"><i style="width:${width}%"></i></div>
+        <span class="chip-static is-rest">${esc(item.portion_rest_label)}</span>
+      </div>`;
+    })
+    .join("");
+  return `<div class="portions"><p class="legend">Entreno arriba, descanso abajo.</p>${rows}</div>`;
+}
+
+function ruleGroups() {
+  const order = [];
+  const groups = new Map();
+  for (const rule of RULES) {
+    if (!groups.has(rule.lead)) {
+      order.push(rule.lead);
+      groups.set(rule.lead, []);
+    }
+    groups.get(rule.lead).push(rule);
+  }
+  return order
+    .map((lead) => {
+      const items = groups
+        .get(lead)
+        .map((rule) => fold(esc(rule.title), `<p>${esc(rule.detail)}</p>`))
+        .join("");
+      return `<h2>${esc(lead)}</h2>${items}`;
+    })
+    .join("");
 }
 
 function renderPlan() {
-  const rules = RULES.map((rule) => `<p><strong>${esc(rule.lead)} · ${esc(rule.title)}.</strong> ${esc(rule.detail)}</p>`).join("");
+  const iso = today();
   const steps = LOADING.map((step) => `<li>${esc(step)}</li>`).join("");
-  return `<div class="kicker"><h1>Plan</h1></div>
+  return `<div class="head"><h1>Plan</h1></div>
     ${ui.note ? `<p class="banner">${esc(ui.note)}</p>` : ""}
-    <section class="card"><p class="quote">El plan queda fijo 8 a 12 semanas. Los ajustes salen de los números, no del ánimo.</p>${rules}</section>
-    <section class="card"><h2>Cómo cargar</h2><ul class="clean">${steps}</ul>
-      <p class="small muted">Dolor agudo o en una articulación: cortá ese ejercicio y pasá al siguiente. El ardor en el músculo es normal.</p>
-    </section>
-    <section class="card"><h2>Pesarte</h2><p>El lunes, en ayunas y después de ir al baño. La cintura, cada 4 semanas, a la altura del ombligo. Ritmo esperado: entre 0 y 0,3 kg menos por semana.</p></section>
-    <section class="card stack">
+    <p class="lead">Fijo 8 a 12 semanas.</p>
+    ${weekStrip(iso, 2)}
+    ${ladder()}
+    ${data ? targetBoard() : ""}
+    ${data ? portionBoard() : ""}
+    ${ruleGroups()}
+    ${fold("Cómo cargar", `<ul class="clean">${steps}</ul><p>Dolor agudo o en una articulación: cortá ese ejercicio y pasá al siguiente. El ardor en el músculo es normal.</p>`)}
+    <p class="small">Lunes en ayunas, después del baño.</p>
+    ${fold("Por qué", "<p>La cintura, cada 4 semanas, a la altura del ombligo. Ritmo: entre 0 y 0,3 kg menos por semana.</p>")}
+    <section class="stack">
       <label class="field">Inicio del ciclo A-B-A<input id="plan-start" type="date" value="${esc(state.planStart || PLAN_START)}"></label>
       <div class="split">
         <button type="button" class="choice" data-action="export">Exportar</button>
         <button type="button" class="choice" data-action="import">Importar</button>
       </div>
       <input id="import-file" type="file" accept="application/json,.json" hidden>
-      <p class="small muted">Todo queda en este teléfono, en la clave coach-entreno-v1. El archivo JSON es la copia.</p>
+      <p class="small muted">En este teléfono. El JSON es la copia.</p>
     </section>`;
 }
 
