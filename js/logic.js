@@ -1,0 +1,362 @@
+import { EXERCISES, PLAN_START, ROUTINES } from "./plan.js";
+
+export function weekday(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export function toISO(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function todayISO(now = new Date()) {
+  return toISO(now);
+}
+
+export function addDays(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function dayDiff(a, b) {
+  const [ay, am, ad] = a.split("-").map(Number);
+  const [by, bm, bd] = b.split("-").map(Number);
+  return Math.round((Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000);
+}
+
+export function weekStart(iso) {
+  const wd = weekday(iso);
+  const back = wd === 0 ? 6 : wd - 1;
+  return addDays(iso, -back);
+}
+
+const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+export function formatDay(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${DAY_NAMES[weekday(iso)]} ${d} ${MONTHS[m - 1]}`;
+}
+
+export function routineIdFor(iso, planStart = PLAN_START, override) {
+  if (override && override[iso]) return override[iso];
+  const wd = weekday(iso);
+  const slot = { 1: 0, 3: 1, 5: 2 }[wd];
+  if (slot == null) return null;
+  const diff = dayDiff(iso, planStart);
+  const week = Math.max(0, Math.floor(diff / 7));
+  const pattern = week % 2 === 0 ? ["A", "B", "A"] : ["B", "A", "B"];
+  return pattern[slot];
+}
+
+export function routineFor(iso, planStart, override) {
+  const id = routineIdFor(iso, planStart, override);
+  return id ? { id, exercises: ROUTINES[id] } : null;
+}
+
+export function dayKind(iso, _data, asTraining = false) {
+  const wd = weekday(iso);
+  if (wd === 6) return "free";
+  if (wd === 1 || wd === 3 || wd === 5 || asTraining) return "training";
+  return "rest";
+}
+
+export function nextTraining(iso, planStart, override) {
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(iso, i);
+    const id = routineIdFor(d, planStart, override);
+    if (id) return { date: d, routine: id };
+  }
+  return null;
+}
+
+export function epley(kg, reps) {
+  if (!kg || !reps) return null;
+  return kg * (1 + reps / 30);
+}
+
+export function fmtKg(n) {
+  if (!Number.isFinite(n)) return "";
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
+}
+
+export function fmtNum(n) {
+  if (!Number.isFinite(n)) return "";
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
+}
+
+export function fmtInt(n) {
+  const r = Math.round(n);
+  if (Math.abs(r) >= 1000) {
+    const sign = r < 0 ? "-" : "";
+    const abs = Math.abs(r);
+    return sign + Math.floor(abs / 1000) + "." + String(abs % 1000).padStart(3, "0");
+  }
+  return String(r);
+}
+
+export function parseNum(value) {
+  if (value == null) return NaN;
+  const t = String(value).trim().replace(",", ".");
+  if (!t) return NaN;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+export function prescription(ex) {
+  if (ex.metric === "sec") return `${ex.sets} × ${ex.repMax} s`;
+  if (ex.repMin === ex.repMax) return `${ex.sets} × ${ex.repMax}`;
+  return `${ex.sets} × ${ex.repMin}-${ex.repMax}`;
+}
+
+export function suggestion(ex, lastSets) {
+  if (!ex || ex.metric === "sec" || !ex.increment) return null;
+  const done = (lastSets || []).filter(Boolean);
+  if (done.length < ex.sets) return null;
+  const hit = done.slice(0, ex.sets).every((s) => s.reps >= ex.repMax);
+  if (!hit) return null;
+  const top = `${ex.sets}×${ex.repMax}`;
+  if (ex.dumbbell && ex.load === "legs") {
+    return {
+      addKg: ex.increment,
+      text: `La vez pasada cerraste ${top}. Hoy sumá ${fmtKg(ex.increment)} kg en cada mancuerna (5 kg en total).`,
+    };
+  }
+  if (ex.dumbbell) {
+    return {
+      addKg: ex.increment,
+      text: `La vez pasada cerraste ${top}. Hoy sumá ${fmtKg(ex.increment)} kg en cada mancuerna.`,
+    };
+  }
+  return {
+    addKg: ex.increment,
+    text: `La vez pasada cerraste ${top}. Hoy sumá ${fmtKg(ex.increment)} kg.`,
+  };
+}
+
+export function lastSets(sessions, exerciseId, today) {
+  const prev = (sessions || [])
+    .filter((s) => s.date < today && s.exercises?.[exerciseId]?.sets?.some(Boolean))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  return prev[0] ? prev[0].exercises[exerciseId].sets.filter(Boolean) : null;
+}
+
+export function sessionCounts(session) {
+  if (!session?.exercises) return false;
+  return Object.values(session.exercises).some((ex) => (ex?.sets || []).some((s) => s && s.reps > 0));
+}
+
+export function plannedDays(fromISO, toISO) {
+  if (fromISO > toISO) return [];
+  const out = [];
+  let cursor = fromISO;
+  while (cursor <= toISO) {
+    const wd = weekday(cursor);
+    if (wd === 1 || wd === 3 || wd === 5) out.push(cursor);
+    cursor = addDays(cursor, 1);
+  }
+  return out;
+}
+
+export function streakInfo(state, today) {
+  const start = state.planStart || PLAN_START;
+  const days = plannedDays(start, today);
+  const done = new Set((state.sessions || []).filter(sessionCounts).map((s) => s.date));
+  const due = days.filter((d) => d < today);
+  if (days.includes(today) && done.has(today)) due.push(today);
+  let streak = 0;
+  for (let i = due.length - 1; i >= 0; i--) {
+    if (done.has(due[i])) streak += 1;
+    else break;
+  }
+  const past = days.filter((d) => d < today);
+  let missedInARow = 0;
+  for (let i = past.length - 1; i >= 0; i--) {
+    if (!done.has(past[i])) missedInARow += 1;
+    else break;
+  }
+  return { streak, missedInARow, days, done };
+}
+
+export function blankMeals() {
+  return {
+    asTraining: false,
+    creatina: false,
+    desayuno: { combo: null, skipped: false },
+    merienda: { combo: null, skipped: false },
+    platos: [],
+    extras: [],
+  };
+}
+
+export function blankPlate() {
+  return { proteina: null, carbohidrato: null, verdura: null, extra: "aceite" };
+}
+
+export function eslabon(data, id) {
+  return data.eslabones[id];
+}
+
+export function eslabonList(data) {
+  return ["proteina", "carbohidrato", "verdura", "extra"].map((id) => data.eslabones[id]);
+}
+
+export function combos(data) {
+  return data.combos_desayuno_merienda || [];
+}
+
+export function portionOf(option, kind, half) {
+  if (!option) return null;
+  if (half && option.half) {
+    return { porcion: `${option.half.portion_g} g`, kcal: option.half.kcal, p: option.half.protein_g };
+  }
+  if (option.training && option.rest) {
+    const block = kind === "rest" ? option.rest : option.training;
+    const label = kind === "rest" ? option.portion_rest_label : option.portion_training_label;
+    return { porcion: label, kcal: block.kcal, p: block.protein_g };
+  }
+  return { porcion: option.portion_label, kcal: option.kcal || 0, p: option.protein_g || 0 };
+}
+
+export function plateTotals(selection, data, kind) {
+  const carb = eslabon(data, "carbohidrato")?.options.find((item) => item.id === selection?.carbohidrato);
+  const half = carb?.protein_rule?.type === "media_porcion";
+  let kcal = 0;
+  let p = 0;
+  let ready = true;
+  for (const id of ["proteina", "carbohidrato", "verdura", "extra"]) {
+    const option = eslabon(data, id)?.options.find((item) => item.id === selection?.[id]);
+    if (!option) {
+      ready = false;
+      continue;
+    }
+    const portion = portionOf(option, kind, id === "proteina" && half);
+    kcal += portion.kcal || 0;
+    p += portion.p || 0;
+  }
+  return { kcal, p, ready, half };
+}
+
+export function lentilConflict(platos, draft) {
+  if (draft?.carbohidrato !== "lentejas") return false;
+  return (platos || []).some((plate) => plate.carbohidrato === "lentejas");
+}
+
+export function skipMakeup(data) {
+  const yogurt = data.usda_per_100g.griego;
+  const ham = data.usda_per_100g.jamon;
+  return {
+    id: "yogur-jamon",
+    name: "Yogur 250 g y jamón 40 g",
+    kcal: yogurt.kcal * 2.5 + ham.kcal * 0.4,
+    p: yogurt.protein_g * 2.5 + ham.protein_g * 0.4,
+  };
+}
+
+export function mealTotals(log, data, kind) {
+  let kcal = 0;
+  let p = 0;
+  let eaten = 0;
+  const list = combos(data);
+  if (!log || kind === "free") {
+    const combo = log?.desayuno?.combo && list.find((item) => item.id === log.desayuno.combo);
+    if (combo && kind === "free") return { kcal: combo.kcal, p: combo.protein_g, eaten: 1 };
+    return { kcal: 0, p: 0, eaten: 0 };
+  }
+  for (const slot of ["desayuno", "merienda"]) {
+    const entry = log[slot];
+    if (!entry || entry.skipped || !entry.combo) continue;
+    const combo = list.find((item) => item.id === entry.combo);
+    if (!combo) continue;
+    kcal += combo.kcal;
+    p += combo.protein_g;
+    eaten += 1;
+  }
+  for (const plate of log.platos || []) {
+    const totals = plateTotals(plate, data, kind);
+    if (!totals.ready) continue;
+    kcal += totals.kcal;
+    p += totals.p;
+    eaten += 1;
+  }
+  if ((log.extras || []).includes("yogur-jamon")) {
+    const extra = skipMakeup(data);
+    kcal += extra.kcal;
+    p += extra.p;
+  }
+  return { kcal, p, eaten };
+}
+
+export function targetsFor(kind, data) {
+  return {
+    protein: data.targets.protein_g_day,
+    kcal: kind === "training" ? data.targets.kcal_training : data.targets.kcal_rest,
+    meals: data.targets.meals,
+  };
+}
+
+function bestEpley(sets) {
+  let best = null;
+  for (const set of sets || []) {
+    if (!set?.kg || !set.reps) continue;
+    const e = epley(set.kg, set.reps);
+    if (best == null || e > best.e) best = { e, kg: set.kg, reps: set.reps };
+  }
+  return best;
+}
+
+export function exerciseSeries(sessions, exerciseId) {
+  return (sessions || [])
+    .map((s) => ({ date: s.date, best: bestEpley(s.exercises?.[exerciseId]?.sets) }))
+    .filter((row) => row.best)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+export function progressionRank(sessions) {
+  return Object.values(EXERCISES)
+    .filter((ex) => ex.metric !== "sec")
+    .map((ex) => {
+      const series = exerciseSeries(sessions, ex.id);
+      if (!series.length) return null;
+      const first = series[0].best.e;
+      const last = series[series.length - 1].best.e;
+      return {
+        id: ex.id,
+        name: ex.name,
+        first,
+        last,
+        delta: series.length > 1 ? last - first : null,
+        sessions: series.length,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => (b.delta ?? -Infinity) - (a.delta ?? -Infinity));
+}
+
+export function weeklyMax(sessions, exerciseId) {
+  const buckets = new Map();
+  for (const session of sessions || []) {
+    const best = bestEpley(session.exercises?.[exerciseId]?.sets);
+    if (!best) continue;
+    const week = weekStart(session.date);
+    const prev = buckets.get(week);
+    if (!prev || best.kg > prev.kg || (best.kg === prev.kg && best.reps > prev.reps)) {
+      buckets.set(week, { week, kg: best.kg, reps: best.reps, epley: best.e });
+    }
+  }
+  return [...buckets.values()].sort((a, b) => (a.week < b.week ? -1 : 1));
+}
+
+export function weightTrend(weights) {
+  const rows = [...(weights || [])].filter((w) => Number.isFinite(w.kg)).sort((a, b) => (a.week < b.week ? -1 : 1));
+  if (rows.length < 2) return { rows, delta: null };
+  const delta = rows[rows.length - 1].kg - rows[rows.length - 2].kg;
+  return { rows, delta };
+}

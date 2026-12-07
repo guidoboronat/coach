@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { chromium } from "playwright-core";
+
+const base = process.env.BASE_URL || "http://127.0.0.1:8642";
+const shots = "/opt/cursor/artifacts";
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+await page.clock.install({ time: new Date(2026, 11, 7, 19, 0, 0) });
+await page.goto(base);
+await page.waitForSelector("[data-current-exercise]");
+
+async function logSession() {
+  for (let guard = 0; guard < 30; guard++) {
+    const text = await page.locator("body").innerText();
+    if (text.includes("Sesión anotada")) return;
+    const card = page.locator("[data-current-exercise]");
+    const metric = await card.getAttribute("data-metric");
+    const repMax = await card.getAttribute("data-rep-max");
+    if (metric !== "sec") await page.locator("[data-field=kg]").fill("40");
+    await page.locator("[data-field=reps]").fill(repMax);
+    await page.locator("[data-action=confirm-set]").click();
+  }
+  throw new Error("la sesión no se cerró");
+}
+
+await logSession();
+let saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.equal(saved.sessions[0].date, "2026-12-07");
+assert.equal(saved.sessions[0].routine, "A");
+assert.equal(saved.sessions[0].exercises.prensa.sets.length, 3);
+assert.ok(saved.sessions[0].exercises.prensa.sets.every((set) => set.reps === 12 && set.kg === 40));
+assert.equal(saved.sessions[0].exercises.plancha.sets.length, 2);
+
+await page.reload();
+await page.waitForSelector("text=Sesión anotada");
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.equal(saved.sessions.length, 1);
+
+await page.clock.setFixedTime(new Date(2026, 11, 11, 19, 0, 0));
+await page.reload();
+await page.waitForSelector("[data-suggestion]");
+const suggestion = await page.locator("[data-suggestion]").innerText();
+assert.match(suggestion, /5 kg/);
+assert.equal(await page.locator("[data-field=kg]").inputValue(), "40");
+assert.match(await page.locator("body").innerText(), /La vez pasada: 40/);
+
+await page.locator("[data-action=toggle-routine]").click();
+await page.waitForSelector("text=Rutina B");
+await page.locator("[data-action=toggle-routine]").click();
+await page.waitForSelector("[data-suggestion]");
+
+await mkdir(shots, { recursive: true });
+await page.screenshot({ path: `${shots}/screenshot_hoy_viernes.png` });
+
+await page.locator("[data-tab=comidas]").click();
+await page.waitForSelector("#plate-kcal");
+await page.locator("[data-eslabon=proteina][data-id=pollo]").click();
+await page.locator("[data-eslabon=carbohidrato][data-id=arroz]").click();
+await page.locator("[data-eslabon=verdura][data-id=libre]").click();
+await page.waitForFunction(() => document.querySelector("#plate-kcal")?.textContent?.includes("779"));
+assert.match(await page.locator("#plate-protein").innerText(), /49,8/);
+await page.locator("[data-action=log-plate]").click();
+await page.locator("[data-meal=desayuno][data-combo=licuado]").click();
+await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("1.366"));
+assert.match(await page.locator("#total-protein").innerText(), /85,7/);
+await page.locator("#creatina-check").click();
+await page.waitForSelector("text=Hoy la tomé");
+await page.locator("#creatina").scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/screenshot_comidas_creatina.png` });
+await page.locator("[data-eslabon=proteina][data-id=pollo]").click();
+await page.locator("[data-eslabon=carbohidrato][data-id=lentejas]").click();
+await page.locator("[data-eslabon=verdura][data-id=libre]").click();
+await page.waitForSelector("text=20 a 25 minutos");
+await page.waitForSelector("text=90 g");
+await page.locator("[data-action=log-plate]").click();
+await page.locator("[data-eslabon=carbohidrato][data-id=lentejas]").click();
+await page.waitForSelector("#lentil-warn");
+await page.locator("#lentil-warn").scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/screenshot_comidas_lentejas_regla.png` });
+const foodText = await page.locator("body").innerText();
+assert.doesNotMatch(foodText, /polvo|whey|scoop/i);
+await page.locator("[data-tab=hoy]").click();
+await page.waitForSelector("#creatina-check");
+await page.screenshot({ path: `${shots}/screenshot_hoy_creatina.png` });
+await page.locator("[data-tab=comidas]").click();
+
+await page.reload();
+await page.locator("[data-tab=comidas]").click();
+await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("2.090"));
+
+await page.locator("[data-tab=progreso]").click();
+await page.locator("#weight-input").fill("86,5");
+await page.locator("[data-action=save-weight]").click();
+await page.waitForSelector("text=Prensa de piernas");
+await page.screenshot({ path: `${shots}/screenshot_progreso_ranking.png` });
+
+await page.locator("[data-tab=constancia]").click();
+await page.waitForSelector("text=Nunca faltar dos seguidos");
+await page.screenshot({ path: `${shots}/screenshot_constancia_racha.png` });
+
+await page.locator("[data-tab=plan]").click();
+await page.waitForSelector("text=8 a 12 semanas");
+await page.screenshot({ path: `${shots}/screenshot_plan_reglas.png` });
+
+await page.clock.setFixedTime(new Date(2026, 11, 8, 19, 0, 0));
+await page.reload();
+await page.locator("[data-tab=comidas]").click();
+await page.waitForSelector("text=Porciones de descanso");
+const restText = await page.locator("body").innerText();
+assert.match(restText, /2\.450/);
+assert.match(restText, /100 g crudos/);
+assert.doesNotMatch(restText, /130 g crudos/);
+
+await page.clock.setFixedTime(new Date(2026, 11, 12, 12, 0, 0));
+await page.reload();
+await page.locator("[data-tab=comidas]").click();
+await page.waitForSelector("text=Día libre");
+assert.equal(await page.locator("[data-meal=almuerzo]").count(), 0);
+
+await browser.close();
+console.log("e2e ok");
