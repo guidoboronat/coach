@@ -160,3 +160,20 @@ test("migra un registro viejo sin borrar las sesiones", () => {
   assert.equal(next.weights[0].kg, 86.5);
   assert.ok(next.legacy);
 });
+
+test("migrate conserva la marca del scoop y Mis ítems", () => {
+  const next = migrate({
+    version: 1,
+    planStart: "2026-12-07",
+    sessions: [],
+    weights: [],
+    meals: {},
+    scoopBrand: { kcal: 110, protein_g: 25, powder_g: 30 },
+    myItems: [{ id: "oreo", name: "Oreo", unit: "galletita", kcal: 53, p: null, lastUsed: 5 }, { nope: true }],
+  });
+  assert.deepEqual(next.scoopBrand, { kcal: 110, protein_g: 25, powder_g: 30 });
+  assert.equal(next.myItems.length, 1);
+  assert.deepEqual(next.myItems[0], { id: "oreo", name: "Oreo", unit: "galletita", kcal: 53, p: null, lastUsed: 5 });
+  assert.deepEqual(migrate({ version: 1 }).myItems, []);
+  assert.equal(migrate({ version: 1 }).scoopBrand, undefined);
+});

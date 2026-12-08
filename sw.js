@@ -1,4 +1,4 @@
-const CACHE = "entreno-4";
+const CACHE = "entreno-5";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

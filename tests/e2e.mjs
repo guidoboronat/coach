@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:8642";
-const shots = "/opt/cursor/artifacts";
+const shots = process.env.SHOTS || "/opt/cursor/artifacts";
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
