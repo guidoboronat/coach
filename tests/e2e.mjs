@@ -111,6 +111,25 @@ await page.locator("[data-action=go-today]").click();
 await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("2.211"));
 assert.equal(await page.locator("[data-action=day-next]").isDisabled(), true);
 
+// gramos de la carne: "Ajustar" plegado, −10 cuatro veces (140 → 100 g), y también en un plato ya anotado
+await page.locator("[data-eslabon=proteina][data-id=pollo]").click();
+await page.locator("[data-eslabon=carbohidrato][data-id=arroz]").click();
+await page.locator("[data-eslabon=verdura][data-id=libre]").click();
+assert.equal(await page.locator(".grams-row").count(), 0);
+await page.locator("[data-action=adjust][data-target=draft]").click();
+for (let i = 0; i < 4; i++) await page.locator("[data-action=grams][data-target=draft][data-delta='-10']").click();
+assert.equal(await page.locator("[data-grams-target=draft]").inputValue(), "100");
+await page.waitForFunction(() => document.querySelector("#plate-kcal")?.textContent?.includes("774"));
+assert.match(await page.locator("#plate-protein").innerText(), /33,6/);
+await page.locator("[data-action=log-plate]").click();
+assert.match(await page.locator("body").innerText(), /Pechuga de pollo 100 g/);
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.deepEqual(saved.meals["2026-12-11"].platos[2].grams, { proteina: 100 });
+await page.locator("[data-action=adjust][data-target='2']").click();
+await page.locator("[data-action=grams][data-target='2'][data-delta='10']").click();
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.deepEqual(saved.meals["2026-12-11"].platos[2].grams, { proteina: 110 });
+
 await page.locator("[data-tab=progreso]").click();
 await page.locator("#weight-input").fill("86,5");
 await page.locator("[data-action=save-weight]").click();

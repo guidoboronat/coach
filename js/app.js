@@ -2,6 +2,8 @@ import { drawing } from "./illustrations.js";
 import {
   addDays,
   blankMeals,
+  clampGrams,
+  GRAMS_STEP,
   blankPlate,
   dayKind,
   combos,
@@ -41,7 +43,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -116,6 +118,10 @@ function onClick(event) {
   else if (name === "remove-plate") removePlate(Number(action.dataset.index));
   else if (name === "extra") toggleExtra(action.dataset.id);
   else if (name === "tennis") toggleTennis();
+  else if (name === "adjust") {
+    ui.adjust = ui.adjust === action.dataset.target ? null : action.dataset.target;
+    render(false);
+  } else if (name === "grams") nudgeGrams(action.dataset.target, Number(action.dataset.delta));
   else if (name === "day-prev") goDay(addDays(mealsIso(), -1));
   else if (name === "day-next") goDay(addDays(mealsIso(), 1));
   else if (name === "go-today") goDay(null);
@@ -134,6 +140,12 @@ function onClick(event) {
 }
 
 function onChange(event) {
+  if (event.target.dataset.gramsTarget != null) {
+    const g = clampGrams(parseNum(event.target.value));
+    if (g != null) setGrams(event.target.dataset.gramsTarget, g);
+    else render(false);
+    return;
+  }
   if (event.target.id === "scoop-kcal" || event.target.id === "scoop-p" || event.target.id === "scoop-g") {
     const kcal = parseNum(document.getElementById("scoop-kcal")?.value);
     const protein = parseNum(document.getElementById("scoop-p")?.value);
@@ -329,11 +341,35 @@ function removeColacion(index) {
   render(false);
 }
 
+function plateAt(target) {
+  if (target === "draft") return ui.draft;
+  return ensureMeals(state, mealsIso()).platos[Number(target)] || null;
+}
+
+function setGrams(target, value) {
+  const plate = plateAt(target);
+  const g = clampGrams(value);
+  if (!plate || g == null) return;
+  plate.grams = { proteina: g };
+  if (target !== "draft") save();
+  render(false);
+}
+
+function nudgeGrams(target, delta) {
+  const plate = plateAt(target);
+  if (!plate) return;
+  const current = Math.round(plateTotals(plate, data, kindOf()).grams || 0);
+  setGrams(target, current + delta);
+}
+
 function pickEslabon(node) {
   const group = node.dataset.eslabon;
   const id = node.dataset.id;
+  const wasHalf = plateTotals(ui.draft, data, kindOf()).half;
   if (group === "extra") ui.draft.extra = id;
   else ui.draft[group] = ui.draft[group] === id ? null : id;
+  // otra proteína, o lentejas que cambian la base de la carne: los gramos propios ya no valen
+  if (group === "proteina" || plateTotals(ui.draft, data, kindOf()).half !== wasHalf) delete ui.draft.grams;
   render(false);
 }
 
@@ -351,8 +387,9 @@ function logPlate() {
     return;
   }
   ui.note = "";
-  day.platos.push({ ...ui.draft });
+  day.platos.push({ ...ui.draft, ...(ui.draft.grams ? { grams: { ...ui.draft.grams } } : {}) });
   ui.draft = blankPlate();
+  ui.adjust = null;
   save();
   render(false);
 }
@@ -367,6 +404,7 @@ function toggleCreatina() {
 function removePlate(index) {
   const day = ensureMeals(state, mealsIso());
   day.platos.splice(index, 1);
+  ui.adjust = null;
   save();
   render(false);
 }
@@ -729,6 +767,21 @@ function renderComidas() {
     ${renderReference()}`;
 }
 
+function adjustControl(target, totals) {
+  const open = ui.adjust === String(target);
+  const summary = totals.adjusted ? `Ajustar · ${fmtNum(Math.round(totals.grams))} g` : "Ajustar";
+  const toggle = `<button type="button" class="text-btn adjust-btn" data-action="adjust" data-target="${target}" aria-expanded="${open}">${summary}</button>`;
+  if (!open) return `<div class="adjust">${toggle}</div>`;
+  return `<div class="adjust">${toggle}
+    <div class="grams-row">
+      <button type="button" class="grams-btn" data-action="grams" data-target="${target}" data-delta="-${GRAMS_STEP}" aria-label="Bajar ${GRAMS_STEP} gramos">−${GRAMS_STEP}</button>
+      <label class="grams-num"><input data-grams-target="${target}" inputmode="numeric" enterkeyhint="done" value="${Math.round(totals.grams)}" aria-label="Gramos de proteína" autocomplete="off"><span>g</span></label>
+      <button type="button" class="grams-btn" data-action="grams" data-target="${target}" data-delta="${GRAMS_STEP}" aria-label="Subir ${GRAMS_STEP} gramos">+${GRAMS_STEP}</button>
+    </div>
+    <p class="small muted">Normal: ${fmtNum(totals.baseGrams)} g</p>
+  </div>`;
+}
+
 function renderBuilder(kind, day) {
   const draft = ui.draft;
   const live = plateTotals(draft, data, kind);
@@ -747,7 +800,8 @@ function renderBuilder(kind, day) {
         group.id === "verdura"
           ? fold("Por qué", `<p>${esc(group.options[0].note)}</p>`)
           : "";
-      return `<h3 class="small">${esc(group.label)}</h3><div class="chips">${chips}</div>${extra}`;
+      const adjust = group.id === "proteina" && draft.proteina ? adjustControl("draft", live) : "";
+      return `<h3 class="small">${esc(group.label)}</h3><div class="chips">${chips}</div>${adjust}${extra}`;
     })
     .join("");
   const lentilOn = draft.carbohidrato === "lentejas";
@@ -779,10 +833,13 @@ function renderLoggedPlates(day, kind) {
     .map((plate, index) => {
       const totals = plateTotals(plate, data, kind);
       const names = ["proteina", "carbohidrato", "verdura", "extra"]
-        .map((id) => eslabon(data, id).options.find((item) => item.id === plate[id])?.name)
+        .map((id) => {
+          const name = eslabon(data, id).options.find((item) => item.id === plate[id])?.name;
+          return id === "proteina" && name && totals.adjusted ? `${name} ${fmtNum(Math.round(totals.grams))} g` : name;
+        })
         .filter(Boolean)
         .join(" + ");
-      return `<div class="done-set"><span>${esc(names)} · ${fmtInt(totals.kcal)} kcal · ${fmtNum(totals.p)} g</span><button type="button" class="text-btn" data-action="remove-plate" data-index="${index}">Sacar</button></div>`;
+      return `<div class="plate-row"><div class="done-set"><span>${esc(names)} · ${fmtInt(totals.kcal)} kcal · ${fmtNum(totals.p)} g</span><button type="button" class="text-btn" data-action="remove-plate" data-index="${index}">Sacar</button></div>${adjustControl(index, totals)}</div>`;
     })
     .join("");
   return `<section class="card"><h2>Platos de hoy</h2>${rows}</section>`;

@@ -186,3 +186,28 @@ test("el scoop arranca apagado en días nuevos y los días viejos no se tocan", 
   assert.equal(ensureMeals(state, "2026-12-06").scoop, false);
   assert.equal(ensureMeals(state, "2026-12-09").scoop, false);
 });
+
+test("gramos propios de la proteína: kcal y proteína base × g / g base, sin escala", () => {
+  const plate = { proteina: "pollo", carbohidrato: "arroz", verdura: "libre", extra: "aceite" };
+  const base = plateTotals(plate, data, "training");
+  assert.equal(base.grams, 140);
+  assert.equal(base.adjusted, false);
+  const adj = plateTotals({ ...plate, grams: { proteina: 100 } }, data, "training");
+  assert.ok(Math.abs(adj.kcal - (120 + 566 + 88)) < 1e-9);
+  assert.ok(Math.abs(adj.p - (22.5 + 11.1)) < 1e-9);
+  assert.equal(adj.grams, 100);
+  assert.equal(adj.adjusted, true);
+  // la escala sigue valiendo para carbo y aceite, no para la carne con gramos propios
+  const halfCarb = plateTotals({ ...plate, scale: 0.5, grams: { proteina: 100 } }, data, "training");
+  assert.ok(Math.abs(halfCarb.kcal - (120 + (566 + 88) / 2)) < 1e-9);
+  // sin gramos propios los gramos que se muestran siguen a la escala
+  assert.equal(plateTotals({ ...plate, scale: 0.5 }, data, "training").grams, 70);
+  // con lentejas la base es la media porción (70 g de pollo)
+  const lentils = plateTotals({ ...plate, carbohidrato: "lentejas" }, data, "training");
+  assert.equal(lentils.baseGrams, 70);
+  const same = plateTotals({ ...plate, carbohidrato: "lentejas", grams: { proteina: 70 } }, data, "training");
+  assert.ok(Math.abs(same.kcal - lentils.kcal) < 1e-9);
+  const stored = ensureMeals({ meals: { d: { platos: [{ ...plate, grams: { proteina: "90" } }, { ...plate, grams: { proteina: 0 } }] } } }, "d");
+  assert.deepEqual(stored.platos[0].grams, { proteina: 90 });
+  assert.equal(stored.platos[1].grams, undefined);
+});
