@@ -96,6 +96,21 @@ await page.reload();
 await page.locator("[data-tab=comidas]").click();
 await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("2.211"));
 
+// días anteriores: mirar un día vacío no crea registro; editar sí; "Volver a hoy" regresa
+await page.locator("[data-action=day-prev]").click();
+await page.waitForSelector("text=No es hoy");
+assert.match(await page.locator("h1").innerText(), /jueves 10 dic/);
+assert.match(await page.locator("#total-protein").innerText(), /^0 \/ 170/);
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.equal(saved.meals["2026-12-10"], undefined);
+await page.locator("#scoop-check").click();
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.equal(saved.meals["2026-12-10"].scoop, true);
+assert.equal(saved.meals["2026-12-11"].platos.length, 2);
+await page.locator("[data-action=go-today]").click();
+await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("2.211"));
+assert.equal(await page.locator("[data-action=day-next]").isDisabled(), true);
+
 await page.locator("[data-tab=progreso]").click();
 await page.locator("#weight-input").fill("86,5");
 await page.locator("[data-action=save-weight]").click();
