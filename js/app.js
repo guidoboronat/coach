@@ -41,7 +41,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate() };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -61,7 +61,19 @@ function currentRoutine(iso = today()) {
   return routineFor(iso, state.planStart || PLAN_START, state.routineOverride);
 }
 
-function kindOf(iso = today()) {
+// Día que se ve y se edita en Comidas: hoy, o uno anterior si Guido navegó hacia atrás.
+function mealsIso() {
+  return ui.viewDate || today();
+}
+
+function goDay(iso) {
+  ui.viewDate = iso && iso < today() ? iso : null;
+  ui.note = "";
+  ui.draft = blankPlate();
+  render(true);
+}
+
+function kindOf(iso = mealsIso()) {
   const log = state.meals[iso];
   return dayKind(iso, data, Boolean(log?.asTraining));
 }
@@ -70,6 +82,7 @@ function onClick(event) {
   const tab = event.target.closest("[data-tab]");
   if (tab) {
     ui.tab = tab.dataset.tab;
+    ui.viewDate = null;
     ui.note = "";
     render(true);
     return;
@@ -103,6 +116,9 @@ function onClick(event) {
   else if (name === "remove-plate") removePlate(Number(action.dataset.index));
   else if (name === "extra") toggleExtra(action.dataset.id);
   else if (name === "tennis") toggleTennis();
+  else if (name === "day-prev") goDay(addDays(mealsIso(), -1));
+  else if (name === "day-next") goDay(addDays(mealsIso(), 1));
+  else if (name === "go-today") goDay(null);
   else if (name === "creatina") toggleCreatina();
   else if (name === "scoop") toggleScoop();
   else if (name === "scale") setScale(action);
@@ -221,7 +237,7 @@ function corregir(index) {
 }
 
 function skipMeal(meal) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day[meal].skipped = true;
   day[meal].combo = null;
   day[meal].items = [];
@@ -230,7 +246,7 @@ function skipMeal(meal) {
 }
 
 function unskip(meal) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day[meal].skipped = false;
   const other = meal === "almuerzo" ? "cena" : meal === "cena" ? "almuerzo" : null;
   if (other) day[other].protein2 = null;
@@ -239,7 +255,7 @@ function unskip(meal) {
 }
 
 function pickCombo(node) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   const meal = node.dataset.meal;
   const id = node.dataset.combo;
   const entry = day[meal];
@@ -252,7 +268,7 @@ function pickCombo(node) {
 }
 
 function toggleScoop() {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.scoop = !day.scoop;
   save();
   render(false);
@@ -266,7 +282,7 @@ function setScale(action) {
     render(false);
     return;
   }
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   if (target === "desayuno" || target === "merienda") day[target].scale = scale;
   else if (target === "colacion") {
     const item = day.colaciones[Number(action.dataset.index)];
@@ -278,7 +294,7 @@ function setScale(action) {
 
 function addColacion(id) {
   if (!id || id === "libre") return;
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.colaciones.push({ id, scale: 1 });
   save();
   render(false);
@@ -291,7 +307,7 @@ function addLibreColacion() {
     render(false);
     return;
   }
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   const kcal = parseNum(document.getElementById("colacion-kcal")?.value);
   const p = parseNum(document.getElementById("colacion-p")?.value);
   day.colaciones.push({
@@ -307,7 +323,7 @@ function addLibreColacion() {
 }
 
 function removeColacion(index) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.colaciones.splice(index, 1);
   save();
   render(false);
@@ -322,7 +338,7 @@ function pickEslabon(node) {
 }
 
 function logPlate() {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   const totals = plateTotals(ui.draft, data, kindOf());
   if (!totals.ready) {
     ui.note = "Elegí una opción de cada eslabón.";
@@ -342,28 +358,28 @@ function logPlate() {
 }
 
 function toggleCreatina() {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.creatina = !day.creatina;
   save();
   render(false);
 }
 
 function removePlate(index) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.platos.splice(index, 1);
   save();
   render(false);
 }
 
 function toggleExtra(id) {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.extras = day.extras.includes(id) ? day.extras.filter((x) => x !== id) : [...day.extras, id];
   save();
   render();
 }
 
 function toggleTennis() {
-  const day = ensureMeals(state, today());
+  const day = ensureMeals(state, mealsIso());
   day.asTraining = !day.asTraining;
   save();
   render();
@@ -414,6 +430,7 @@ async function importFile(file) {
 function render(resetScroll = false) {
   const y = resetScroll ? 0 : app.scrollTop;
   const tab = ui.tab;
+  app.classList.toggle("is-past", tab === "comidas" && Boolean(ui.viewDate));
   document.querySelectorAll("[data-tab]").forEach((button) => {
     button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false");
   });
@@ -667,9 +684,23 @@ function renderHoyCard(day, iso) {
   </section>`;
 }
 
+function dayNav(iso) {
+  const isToday = iso === today();
+  const prevOk = iso > (state.planStart || PLAN_START);
+  const nextOk = iso < today();
+  const bar = isToday
+    ? ""
+    : `<div class="pastbar"><strong>No es hoy</strong><button type="button" class="chip" data-action="go-today">Volver a hoy</button></div>`;
+  return `<div class="daynav">
+    <button type="button" data-action="day-prev" aria-label="Día anterior"${prevOk ? "" : " disabled"}>‹</button>
+    <h1>${esc(formatDay(iso))}</h1>
+    <button type="button" data-action="day-next" aria-label="Día siguiente"${nextOk ? "" : " disabled"}>›</button>
+  </div>${bar}`;
+}
+
 function renderComidas() {
   if (!data) return `<h1>Comidas</h1><p class="error">No pude cargar las comidas. Recargá la página.</p>`;
-  const iso = today();
+  const iso = mealsIso();
   const kind = kindOf(iso);
   const day = state.meals[iso] ? ensureMeals(state, iso) : blankMeals();
   if (kind === "free") return renderFreeDay(day);
@@ -679,7 +710,7 @@ function renderComidas() {
   const trainKcal = data.targets.kcal_training;
   const restKcal = data.targets.kcal_rest;
   const floor = data.targets.protein_floor_g;
-  return `<div class="head"><h1>Comidas</h1><span class="muted">${esc(formatDay(iso))}</span></div>
+  return `${dayNav(iso)}
     ${renderHoyCard(day, iso)}
     <section class="score">
       <p class="small">${esc(label)} · ${totals.eaten} de ${target.meals}</p>
@@ -818,10 +849,10 @@ function renderColaciones(day) {
 }
 
 function renderFreeDay(day) {
-  const saved = state.meals[today()] ? ensureMeals(state, today()) : day || blankMeals();
+  const iso = mealsIso();
+  const saved = state.meals[iso] ? ensureMeals(state, iso) : day || blankMeals();
   const free = data.rules.free_day;
-  const iso = today();
-  return `<div class="head"><h1>Sábado</h1></div>
+  return `${dayNav(iso)}
     ${weekStrip(iso, 1)}
     <p class="lead">Día libre. No pesás ni contás.</p>
     ${fold("Por qué", `<p>${esc(free.keep_one_protein_meal)}</p><p>${esc(free.next_day)}</p><p>${esc(free.creatine)}</p>`)}
