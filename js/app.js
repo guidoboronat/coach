@@ -895,6 +895,7 @@ function renderComidas() {
       </div>
       <p class="legend">${fmtInt(trainKcal)} entreno · ${fmtInt(restKcal)} descanso · ~${target.protein} g · piso ${floor}</p>
     </section>
+    <p class="totals-bar">Prot ${fmtNum(totals.p)}/${target.protein} g · ${fmtInt(totals.kcal)}/${fmtInt(target.kcal)} kcal</p>
     ${renderBuilder(kind, day)}
     ${renderLoggedPlates(day, kind)}
     ${renderComboMeal("desayuno", "Desayuno", day)}
