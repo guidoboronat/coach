@@ -1,5 +1,5 @@
 import { PLAN_START, STORAGE_KEY } from "./plan.js";
-import { blankMeals } from "./logic.js";
+import { blankMeals, normalizeScale } from "./logic.js";
 
 export { STORAGE_KEY };
 
@@ -104,7 +104,14 @@ export function ensureMeals(state, iso) {
   if (!state.meals[iso]) state.meals[iso] = blankMeals();
   const day = state.meals[iso];
   for (const slot of ["desayuno", "merienda"]) {
-    day[slot] = { combo: day[slot]?.combo || null, skipped: Boolean(day[slot]?.skipped) };
+    const prev = day[slot] && typeof day[slot] === "object" ? day[slot] : {};
+    const items = Array.isArray(prev.items) ? prev.items.filter((id) => typeof id === "string") : [];
+    day[slot] = {
+      combo: prev.combo || null,
+      items,
+      skipped: Boolean(prev.skipped),
+      scale: normalizeScale(prev.scale),
+    };
   }
   if (!Array.isArray(day.platos)) {
     day.platos = [];
@@ -123,9 +130,19 @@ export function ensureMeals(state, iso) {
   delete day.almuerzo;
   delete day.cena;
   if (!Array.isArray(day.extras)) day.extras = [];
+  if (!Array.isArray(day.colaciones)) day.colaciones = [];
+  day.colaciones = day.colaciones
+    .filter((item) => item && typeof item === "object")
+    .map((item) => ({ ...item, scale: normalizeScale(item.scale) }));
   day.asTraining = Boolean(day.asTraining);
   day.creatina = Boolean(day.creatina);
-  day.platos = day.platos.map((plate) => ({ ...plate, verdura: "libre", extra: plate.extra || "aceite" }));
+  day.scoop = Boolean(day.scoop);
+  day.platos = day.platos.map((plate) => ({
+    ...plate,
+    verdura: plate.verdura || "libre",
+    extra: plate.extra || "aceite",
+    scale: normalizeScale(plate.scale),
+  }));
   return day;
 }
 

@@ -226,19 +226,28 @@ export function streakInfo(state, today) {
   return { streak, missedInARow, days, done };
 }
 
+export const SCALES = [0.5, 0.75, 1, 1.5];
+
+export function normalizeScale(value) {
+  const n = Number(value);
+  return SCALES.includes(n) ? n : 1;
+}
+
 export function blankMeals() {
   return {
     asTraining: false,
     creatina: false,
-    desayuno: { combo: null, skipped: false },
-    merienda: { combo: null, skipped: false },
+    scoop: true,
+    desayuno: { items: [], skipped: false, scale: 1 },
+    merienda: { items: [], skipped: false, scale: 1 },
     platos: [],
+    colaciones: [],
     extras: [],
   };
 }
 
 export function blankPlate() {
-  return { proteina: null, carbohidrato: null, verdura: null, extra: "aceite" };
+  return { proteina: null, carbohidrato: null, verdura: null, extra: "aceite", scale: 1 };
 }
 
 export function eslabon(data, id) {
@@ -251,6 +260,22 @@ export function eslabonList(data) {
 
 export function combos(data) {
   return data.combos_desayuno_merienda || [];
+}
+
+export function findCombo(data, id) {
+  return combos(data).find((item) => item.id === id) || (data.legacy_combos || []).find((item) => item.id === id) || null;
+}
+
+export function scoopOf(data, override) {
+  const base = data?.suplementos?.scoop || { kcal: 120, protein_g: 24, powder_g: 30 };
+  const kcal = Number(override?.kcal);
+  const protein = Number(override?.protein_g);
+  const powder = Number(override?.powder_g);
+  return {
+    kcal: Number.isFinite(kcal) && kcal >= 0 ? kcal : base.kcal,
+    p: Number.isFinite(protein) && protein >= 0 ? protein : base.protein_g,
+    powder_g: Number.isFinite(powder) && powder > 0 ? powder : base.powder_g,
+  };
 }
 
 export function portionOf(option, kind, half) {
@@ -282,7 +307,8 @@ export function plateTotals(selection, data, kind) {
     kcal += portion.kcal || 0;
     p += portion.p || 0;
   }
-  return { kcal, p, ready, half };
+  const scale = normalizeScale(selection?.scale);
+  return { kcal: kcal * scale, p: p * scale, ready, half, scale };
 }
 
 export function lentilConflict(platos, draft) {
@@ -301,23 +327,38 @@ export function skipMakeup(data) {
   };
 }
 
-export function mealTotals(log, data, kind) {
+function slotMacros(entry, data) {
+  if (!entry || entry.skipped) return null;
+  const ids = Array.isArray(entry.items) && entry.items.length ? entry.items : entry.combo ? [entry.combo] : [];
   let kcal = 0;
   let p = 0;
-  let eaten = 0;
-  const list = combos(data);
-  if (!log || kind === "free") {
-    const combo = log?.desayuno?.combo && list.find((item) => item.id === log.desayuno.combo);
-    if (combo && kind === "free") return { kcal: combo.kcal, p: combo.protein_g, eaten: 1 };
-    return { kcal: 0, p: 0, eaten: 0 };
-  }
-  for (const slot of ["desayuno", "merienda"]) {
-    const entry = log[slot];
-    if (!entry || entry.skipped || !entry.combo) continue;
-    const combo = list.find((item) => item.id === entry.combo);
+  let count = 0;
+  for (const id of ids) {
+    const combo = findCombo(data, id);
     if (!combo) continue;
     kcal += combo.kcal;
     p += combo.protein_g;
+    count += 1;
+  }
+  if (!count) return null;
+  const scale = normalizeScale(entry.scale);
+  return { kcal: kcal * scale, p: p * scale };
+}
+
+export function mealTotals(log, data, kind, scoopOverride) {
+  let kcal = 0;
+  let p = 0;
+  let eaten = 0;
+  if (!log || kind === "free") {
+    const breakfast = slotMacros(log?.desayuno, data);
+    if (breakfast && kind === "free") return { kcal: breakfast.kcal, p: breakfast.p, eaten: 1 };
+    return { kcal: 0, p: 0, eaten: 0 };
+  }
+  for (const slot of ["desayuno", "merienda"]) {
+    const got = slotMacros(log[slot], data);
+    if (!got) continue;
+    kcal += got.kcal;
+    p += got.p;
     eaten += 1;
   }
   for (const plate of log.platos || []) {
@@ -326,6 +367,23 @@ export function mealTotals(log, data, kind) {
     kcal += totals.kcal;
     p += totals.p;
     eaten += 1;
+  }
+  for (const item of log.colaciones || []) {
+    const scale = normalizeScale(item.scale);
+    if (item.kind === "libre") {
+      kcal += (Number(item.kcal) || 0) * scale;
+      p += (Number(item.p) || 0) * scale;
+    } else {
+      const preset = (data.colaciones || []).find((row) => row.id === item.id);
+      if (!preset) continue;
+      kcal += preset.kcal * scale;
+      p += preset.protein_g * scale;
+    }
+  }
+  if (log.scoop) {
+    const scoop = scoopOf(data, scoopOverride);
+    kcal += scoop.kcal;
+    p += scoop.p;
   }
   if ((log.extras || []).includes("yogur-jamon")) {
     const extra = skipMakeup(data);

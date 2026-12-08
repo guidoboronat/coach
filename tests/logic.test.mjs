@@ -71,26 +71,41 @@ test("racha y dos faltas seguidas", () => {
   assert.equal(missed.missedInARow, 2);
 });
 
-test("comidas v4: eslabones, cuatro combos, creatina y media porción", () => {
-  assert.equal(data.version, 4);
+test("comidas v5: carne 130 a 150 g, scoop y piso de proteína", () => {
+  assert.equal(data.version, 5);
   assert.equal(data.combos_desayuno_merienda.length, 4);
-  assert.equal(data.combos_desayuno_merienda.some((item) => /polvo|whey|scoop/i.test(item.name)), false);
+  assert.ok(data.combos_desayuno_merienda.some((item) => item.id === "lacteo"));
+  assert.ok(data.legacy_combos.some((item) => item.id === "licuado"));
+  for (const option of proteina.options) {
+    assert.ok(option.portion_g >= 130 && option.portion_g <= 150, option.id);
+  }
   const pollo = proteina.options.find((item) => item.id === "pollo");
-  assert.equal(pollo.kcal, 216);
-  assert.equal(pollo.protein_g, 40.5);
-  assert.equal(pollo.half.portion_g, 90);
-  assert.equal(pollo.half.protein_g, 20.3);
+  assert.equal(pollo.portion_g, 140);
+  assert.equal(pollo.kcal, 168);
+  assert.equal(pollo.protein_g, 31.5);
+  assert.equal(pollo.half.portion_g, 70);
   const arroz = carbo.options.find((item) => item.id === "arroz");
-  assert.equal(arroz.portion_training_g, 130);
-  assert.equal(arroz.training.protein_g, 9.3);
+  assert.equal(arroz.portion_training_g, 155);
+  assert.equal(arroz.portion_rest_g, 120);
+  assert.equal(arroz.training.kcal, 566);
+  assert.equal(arroz.rest.kcal, 438);
   const lentejas = carbo.options.find((item) => item.id === "lentejas");
   assert.equal(lentejas.protein_rule.type, "media_porcion");
-  assert.equal(lentejas.training.kcal, 528);
-  assert.equal(lentejas.training.protein_g, 36.9);
   assert.match(lentejas.cooking, /20 a 25 minutos/);
   assert.equal(data.rules.lentejas_not_both_meals.includes("almuerzo"), true);
+  assert.equal(data.rules.no_protein_powder, undefined);
+  assert.match(data.rules.protein_powder, /1 scoop/);
   assert.equal(data.suplementos.creatina.recommended_g, 5);
+  assert.equal(data.suplementos.scoop.protein_g, 24);
+  assert.equal(data.suplementos.scoop.kcal, 120);
   assert.equal(data.targets.kcal_training, 2700);
+  assert.equal(data.targets.kcal_rest, 2450);
+  assert.equal(data.targets.protein_g_day, 170);
+  assert.equal(data.targets.protein_floor_g, 140);
+  assert.equal(data.targets.example.training.kcal, 2697);
+  assert.equal(data.targets.example.training.protein_g, 176.8);
+  assert.equal(data.targets.example.rest.kcal, 2441);
+  assert.equal(data.targets.example.rest.protein_g, 171.8);
   assert.equal(data.eslabones.extra.options[0].kcal, 88);
 });
 
@@ -101,28 +116,35 @@ test("el día elige entreno, descanso o sábado libre", () => {
   assert.equal(dayKind("2026-12-12", data, true), "free");
 });
 
-test("el total suma combo, plato y aceite, y las lentejas bajan la proteína a la mitad", () => {
+test("el total suma combo, plato, scoop y escala, y las lentejas bajan la proteína a la mitad", () => {
   const plate = { proteina: "pollo", carbohidrato: "arroz", verdura: "libre", extra: "aceite" };
   const one = plateTotals(plate, data, "training");
-  assert.equal(one.kcal, 216 + 475 + 88);
-  assert.equal(one.p, 40.5 + 9.3);
+  assert.equal(one.kcal, 168 + 566 + 88);
+  assert.equal(one.p, 31.5 + 11.1);
   assert.equal(one.half, false);
+  const halfPlate = plateTotals({ ...plate, scale: 0.5 }, data, "training");
+  assert.equal(halfPlate.kcal, one.kcal / 2);
+  assert.equal(halfPlate.p, one.p / 2);
   const log = {
-    desayuno: { combo: "licuado", skipped: false },
-    merienda: { combo: null, skipped: false },
+    desayuno: { items: ["huevos"], skipped: false, scale: 1 },
+    merienda: { items: [], skipped: false },
     platos: [plate],
     extras: [],
+    scoop: true,
   };
   const totals = mealTotals(log, data, "training");
-  assert.equal(totals.kcal, 587 + one.kcal);
-  assert.equal(totals.p, 35.9 + one.p);
+  assert.equal(totals.kcal, 534 + one.kcal + 120);
+  assert.equal(totals.p, 33.7 + one.p + 24);
   assert.equal(totals.eaten, 2);
+  const legacy = mealTotals({ desayuno: { combo: "licuado" }, platos: [], extras: [] }, data, "training");
+  assert.equal(legacy.kcal, 587);
+  assert.equal(legacy.p, 35.9);
   const lentils = plateTotals({ ...plate, carbohidrato: "lentejas" }, data, "training");
   assert.equal(lentils.half, true);
-  assert.equal(lentils.kcal, 108 + 528 + 88);
-  assert.equal(lentils.p, 20.3 + 36.9);
+  assert.equal(lentils.kcal, 84 + 563 + 88);
+  assert.equal(lentils.p, 15.7 + 39.4);
   const rest = plateTotals(plate, data, "rest");
-  assert.equal(rest.kcal, 216 + 365 + 88);
+  assert.equal(rest.kcal, 168 + 438 + 88);
   assert.equal(lentilConflict([{ carbohidrato: "lentejas" }], { carbohidrato: "lentejas" }), true);
   assert.equal(lentilConflict([{ carbohidrato: "arroz" }], { carbohidrato: "lentejas" }), false);
 });

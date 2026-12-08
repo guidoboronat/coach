@@ -20,6 +20,8 @@ import {
   lastWork,
   mealTotals,
   nextTraining,
+  normalizeScale,
+  scoopOf,
   parseNum,
   plannedDays,
   prescription,
@@ -102,6 +104,11 @@ function onClick(event) {
   else if (name === "extra") toggleExtra(action.dataset.id);
   else if (name === "tennis") toggleTennis();
   else if (name === "creatina") toggleCreatina();
+  else if (name === "scoop") toggleScoop();
+  else if (name === "scale") setScale(action);
+  else if (name === "colacion") addColacion(action.dataset.id);
+  else if (name === "colacion-libre") addLibreColacion();
+  else if (name === "remove-colacion") removeColacion(Number(action.dataset.index));
   else if (name === "prog") {
     ui.prog = action.dataset.id;
     render();
@@ -111,6 +118,17 @@ function onClick(event) {
 }
 
 function onChange(event) {
+  if (event.target.id === "scoop-kcal" || event.target.id === "scoop-p" || event.target.id === "scoop-g") {
+    const kcal = parseNum(document.getElementById("scoop-kcal")?.value);
+    const protein = parseNum(document.getElementById("scoop-p")?.value);
+    const powder = parseNum(document.getElementById("scoop-g")?.value);
+    state.scoopBrand = {};
+    if (Number.isFinite(kcal)) state.scoopBrand.kcal = kcal;
+    if (Number.isFinite(protein)) state.scoopBrand.protein_g = protein;
+    if (Number.isFinite(powder)) state.scoopBrand.powder_g = powder;
+    save();
+    render(false);
+  }
   if (event.target.id === "plan-start") {
     state.planStart = event.target.value || PLAN_START;
     save();
@@ -205,7 +223,8 @@ function corregir(index) {
 function skipMeal(meal) {
   const day = ensureMeals(state, today());
   day[meal].skipped = true;
-  if (meal === "desayuno" || meal === "merienda") day[meal].combo = null;
+  day[meal].combo = null;
+  day[meal].items = [];
   save();
   render();
 }
@@ -222,10 +241,76 @@ function unskip(meal) {
 function pickCombo(node) {
   const day = ensureMeals(state, today());
   const meal = node.dataset.meal;
-  day[meal].skipped = false;
-  day[meal].combo = day[meal].combo === node.dataset.combo ? null : node.dataset.combo;
+  const id = node.dataset.combo;
+  const entry = day[meal];
+  entry.skipped = false;
+  entry.combo = null;
+  const items = Array.isArray(entry.items) ? entry.items : [];
+  entry.items = items.includes(id) ? items.filter((item) => item !== id) : [...items, id];
   save();
   render();
+}
+
+function toggleScoop() {
+  const day = ensureMeals(state, today());
+  day.scoop = !day.scoop;
+  save();
+  render(false);
+}
+
+function setScale(action) {
+  const scale = normalizeScale(action.dataset.scale);
+  const target = action.dataset.target;
+  if (target === "plato") {
+    ui.draft.scale = scale;
+    render(false);
+    return;
+  }
+  const day = ensureMeals(state, today());
+  if (target === "desayuno" || target === "merienda") day[target].scale = scale;
+  else if (target === "colacion") {
+    const item = day.colaciones[Number(action.dataset.index)];
+    if (item) item.scale = scale;
+  }
+  save();
+  render(false);
+}
+
+function addColacion(id) {
+  if (!id || id === "libre") return;
+  const day = ensureMeals(state, today());
+  day.colaciones.push({ id, scale: 1 });
+  save();
+  render(false);
+}
+
+function addLibreColacion() {
+  const name = document.getElementById("colacion-nombre")?.value?.trim();
+  if (!name) {
+    ui.note = "Poné qué comiste.";
+    render(false);
+    return;
+  }
+  const day = ensureMeals(state, today());
+  const kcal = parseNum(document.getElementById("colacion-kcal")?.value);
+  const p = parseNum(document.getElementById("colacion-p")?.value);
+  day.colaciones.push({
+    kind: "libre",
+    name,
+    kcal: Number.isFinite(kcal) ? kcal : 0,
+    p: Number.isFinite(p) ? p : 0,
+    scale: 1,
+  });
+  ui.note = "";
+  save();
+  render(false);
+}
+
+function removeColacion(index) {
+  const day = ensureMeals(state, today());
+  day.colaciones.splice(index, 1);
+  save();
+  render(false);
 }
 
 function pickEslabon(node) {
@@ -360,7 +445,7 @@ function renderHoy() {
     const next = nextTraining(iso, state.planStart || PLAN_START, state.routineOverride);
     const info = streakInfo(state, iso);
     const warn = info.missedInARow >= 1 ? `<p class="banner">${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."} ${esc(PHRASES.neverTwo)}</p>` : "";
-    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p>El próximo: ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p></section>${renderCreatina()}`;
+    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p>El próximo: ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p></section>`;
   }
   const session = state.sessions.find((s) => s.date === iso);
   const started = sessionCounts(session);
@@ -431,8 +516,7 @@ function renderHoy() {
       ${lastLine}
       ${doneRows}
       ${editor}
-    </section>
-    ${renderCreatina()}`;
+    </section>`;
 }
 
 const SHORT_DAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -452,13 +536,23 @@ function lastSummary(ex, work) {
 }
 
 function visibleCopy(text) {
-  if (!text) return "";
-  return String(text)
-    .split(/(?<=\.)\s+|\s*;\s*/)
-    .filter((part) => !/polvo|whey|scoop/i.test(part))
-    .join(". ")
-    .replace(/\.\s*\./g, ".")
-    .trim();
+  return String(text ?? "").trim();
+}
+
+function scaleRow(current, target, index) {
+  const indexAttr = index == null ? "" : ` data-index="${index}"`;
+  const buttons = [
+    [0.5, "½", "Media porción"],
+    [0.75, "¾", "Tres cuartos"],
+    [1, "Normal", "Porción normal"],
+    [1.5, "Más", "Porción y media"],
+  ]
+    .map(
+      ([value, label, name]) =>
+        `<button type="button" class="scale" data-action="scale" data-target="${target}" data-scale="${value}"${indexAttr} aria-pressed="${normalizeScale(current) === value}" aria-label="${name}">${label}</button>`,
+    )
+    .join("");
+  return `<div class="scales" role="group" aria-label="Porción">${buttons}</div>`;
 }
 
 function optionChip(group, option, pressed, portion) {
@@ -546,15 +640,28 @@ function plateSvg(draft) {
   return `<div class="plate-wrap"><svg class="plate-svg" viewBox="0 0 200 200" role="img" aria-label="Plato: proteína, carbohidrato, verdura y aceite">${paths}<circle class="plate-core" cx="100" cy="100" r="34"/></svg><ul class="plate-key">${key}</ul></div>`;
 }
 
-function renderCreatina() {
-  if (!data?.suplementos?.creatina) return "";
-  const item = data.suplementos.creatina;
-  const day = state.meals[today()] || blankMeals();
-  const pressed = day.creatina ? "true" : "false";
-  const why = `<p>${item.dose_g_day[0]} a ${item.dose_g_day[1]} g. ${esc(item.when)}</p><p>${esc(item.loading_note)}</p><p>${esc(item.blood_test_note)}</p><p><a href="${esc(item.source.href)}">${esc(item.source.title)}</a></p>`;
-  return `<section class="slim" id="creatina">
-    <div class="row"><strong>Creatina · ${item.recommended_g} g</strong><button type="button" class="text-btn" id="creatina-check" data-action="creatina" aria-pressed="${pressed}">${day.creatina ? "Hoy la tomé" : "Marcar que la tomé"}</button></div>
-    ${fold("Por qué", why)}
+function renderHoyCard(day, iso) {
+  const creatina = data.suplementos.creatina;
+  const scoop = scoopOf(data, state.scoopBrand);
+  const brand = state.scoopBrand || {};
+  const tennis = ![1, 3, 5].includes(weekday(iso));
+  const marca = `<label class="field">Polvo (g)<input id="scoop-g" inputmode="decimal" value="${esc(brand.powder_g ?? scoop.powder_g)}"></label>
+    <label class="field">kcal<input id="scoop-kcal" inputmode="decimal" value="${esc(brand.kcal ?? scoop.kcal)}"></label>
+    <label class="field">Proteína (g)<input id="scoop-p" inputmode="decimal" value="${esc(brand.protein_g ?? scoop.p)}"></label>
+    <p class="small">${esc(data.suplementos.scoop.note)}</p>`;
+  return `<section class="card" id="creatina">
+    <h2>Hoy</h2>
+    <div class="chips toggles">
+      <button type="button" class="chip" id="creatina-check" data-action="creatina" aria-pressed="${day.creatina ? "true" : "false"}">
+        <b>${day.creatina ? "Hoy la tomé" : "Creatina"}</b><small>${creatina.recommended_g} g</small>
+      </button>
+      <button type="button" class="chip" id="scoop-check" data-action="scoop" aria-pressed="${day.scoop ? "true" : "false"}">
+        <b>Scoop</b><small>${fmtNum(scoop.powder_g)} g · ${fmtInt(scoop.kcal)} kcal · ${fmtNum(scoop.p)} g</small>
+      </button>
+      ${tennis ? `<button type="button" class="chip" data-action="tennis" aria-pressed="${day.asTraining ? "true" : "false"}"><b>${day.asTraining ? "Porciones de entreno" : "Tenis o pádel"}</b></button>` : ""}
+    </div>
+    ${fold("Marca del scoop", marca)}
+    ${fold("Por qué", `<p>${esc(creatina.when)}</p><p>${esc(creatina.blood_test_note)}</p>`)}
   </section>`;
 }
 
@@ -564,29 +671,27 @@ function renderComidas() {
   const kind = kindOf(iso);
   const day = state.meals[iso] ? ensureMeals(state, iso) : blankMeals();
   if (kind === "free") return renderFreeDay(day);
-  const totals = mealTotals(day, data, kind);
+  const totals = mealTotals(day, data, kind, state.scoopBrand);
   const target = targetsFor(kind, data);
   const label = kind === "training" ? "Porciones de entreno" : "Porciones de descanso";
-  const tennis = ![1, 3, 5].includes(weekday(iso))
-    ? `<p class="tennis"><button type="button" class="text-btn" data-action="tennis" aria-pressed="${day.asTraining ? "true" : "false"}">${day.asTraining ? "Usando porciones de entreno" : "Hoy jugué tenis o pádel"}</button></p>`
-    : "";
   const trainKcal = data.targets.kcal_training;
   const restKcal = data.targets.kcal_rest;
-  return `<section class="score">
-      <div class="head"><h1>Comidas</h1><span class="muted">${esc(formatDay(iso))}</span></div>
+  const floor = data.targets.protein_floor_g;
+  return `<div class="head"><h1>Comidas</h1><span class="muted">${esc(formatDay(iso))}</span></div>
+    ${renderHoyCard(day, iso)}
+    <section class="score">
       <p class="small">${esc(label)} · ${totals.eaten} de ${target.meals}</p>
       <div class="rings">
         ${ring(totals.p, target.protein, "total-protein", `${fmtNum(totals.p)} / ${target.protein} g`)}
         ${ring(totals.kcal, target.kcal, "total-kcal", `${fmtInt(totals.kcal)} / ${fmtInt(target.kcal)}`)}
       </div>
-      <p class="legend">${fmtInt(trainKcal)} entreno · ${fmtInt(restKcal)} descanso · ~${target.protein} g proteína</p>
+      <p class="legend">${fmtInt(trainKcal)} entreno · ${fmtInt(restKcal)} descanso · ~${target.protein} g · piso ${floor}</p>
     </section>
-    ${tennis}
     ${renderBuilder(kind, day)}
     ${renderLoggedPlates(day, kind)}
     ${renderComboMeal("desayuno", "Desayuno", day)}
     ${renderComboMeal("merienda", "Merienda", day)}
-    ${renderCreatina()}
+    ${renderColaciones(day)}
     ${fold("Por qué", `<p>${esc(visibleCopy(data.targets.note))}</p>`)}
     ${renderReference()}`;
 }
@@ -628,6 +733,7 @@ function renderBuilder(kind, day) {
     ${halfNote}${bothNote}
     ${groups}
     ${cookLine}
+    ${scaleRow(draft.scale, "plato")}
     <p class="plate-total" id="plate-kcal"><strong>${fmtInt(live.kcal)} kcal · <span id="plate-protein">${fmtNum(live.p)} g</span></strong></p>
     ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
     <button type="button" class="go" data-action="log-plate">${blocked ? "No van dos platos de lentejas" : "Anotar plato"}</button>
@@ -650,53 +756,75 @@ function renderLoggedPlates(day, kind) {
 }
 
 function renderComboMeal(id, title, day) {
-  const entry = day[id] || { combo: null, skipped: false };
-  const makeup = skipMakeup(data);
+  const entry = day[id] || { items: [], skipped: false, scale: 1 };
+  const selected = new Set(entry.items || []);
   if (entry.skipped) {
-    const on = day.extras?.includes(makeup.id);
     return `<section class="card"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="unskip" data-meal="${id}">Elegir</button></div>
-      <p>Recuperá la proteína.</p>
-      <button type="button" class="chip" data-action="extra" data-id="${makeup.id}" aria-pressed="${on}"><b>${esc(makeup.name)}</b><small>${fmtInt(makeup.kcal)} kcal · ${fmtNum(makeup.p)} g</small></button>
-      ${fold("Por qué", `<p>${esc(visibleCopy(data.rules.skip_meal))}</p>`)}
+      <p>Recuperá la proteína con huevo, queso o el scoop.</p>
     </section>`;
   }
-  const picked = combos(data).find((combo) => combo.id === entry.combo);
-  const how = picked
-    ? fold(
-        "Cómo se hace",
-        `${visibleCopy(picked.cooking) ? `<p>${esc(visibleCopy(picked.cooking))}</p>` : ""}${visibleCopy(picked.note) ? `<p>${esc(visibleCopy(picked.note))}</p>` : ""}`,
-      )
-    : "";
   const buttons = combos(data)
-    .map(
-      (combo) => `<button type="button" class="combo" data-meal="${id}" data-combo="${esc(combo.id)}" aria-pressed="${entry.combo === combo.id}">
+    .map((combo) => {
+      const on = selected.has(combo.id);
+      const bits = (combo.items || []).map((item) => item.portion_label).join(" + ");
+      return `<button type="button" class="combo" data-meal="${id}" data-combo="${esc(combo.id)}" aria-pressed="${on}">
         <b>${esc(combo.name)}</b>
         <span>${fmtInt(combo.kcal)} kcal · ${fmtNum(combo.protein_g)} g</span>
-        <span class="small">${combo.items.map((item) => esc(item.portion_label)).join(" + ")}</span>
-      </button>`,
+        ${bits ? `<span class="small">${esc(bits)}</span>` : ""}
+        ${on && combo.tip ? `<span class="small">${esc(combo.tip)}</span>` : ""}
+      </button>`;
+    })
+    .join("");
+  const scale = selected.size ? scaleRow(entry.scale, id) : "";
+  return `<section class="card" id="meal-${id}"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="skip-meal" data-meal="${id}">Me la salteé</button></div>
+    ${buttons}${scale}</section>`;
+}
+
+function renderColaciones(day) {
+  const rows = (day.colaciones || [])
+    .map((item, index) => {
+      const preset = item.kind === "libre" ? null : (data.colaciones || []).find((row) => row.id === item.id);
+      const name = item.kind === "libre" ? item.name : preset?.name || item.id;
+      const kcal = (item.kind === "libre" ? Number(item.kcal) || 0 : preset?.kcal || 0) * normalizeScale(item.scale);
+      const p = (item.kind === "libre" ? Number(item.p) || 0 : preset?.protein_g || 0) * normalizeScale(item.scale);
+      return `<div class="colacion">
+        <div class="done-set"><span>${esc(name)} · ${fmtInt(kcal)} kcal · ${fmtNum(p)} g</span><button type="button" class="text-btn" data-action="remove-colacion" data-index="${index}">Sacar</button></div>
+        ${scaleRow(item.scale, "colacion", index)}
+      </div>`;
+    })
+    .join("");
+  const presets = (data.colaciones || [])
+    .map(
+      (item) => `<button type="button" class="chip" data-action="colacion" data-id="${esc(item.id)}"><b>${esc(item.name)}</b><small>${esc(item.portion_label)} · ${fmtInt(item.kcal)} kcal</small></button>`,
     )
     .join("");
-  return `<section class="card"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="skip-meal" data-meal="${id}">Me la salteé</button></div>
-    ${buttons}${how}</section>`;
+  return `<section class="card" id="colaciones">
+    <h2>Colación</h2>
+    <div class="chips">${presets}</div>
+    ${fold(
+      "A mano",
+      `<label class="field">Qué<input id="colacion-nombre" autocomplete="off"></label>
+       <div class="split">
+         <label class="field">kcal<input id="colacion-kcal" inputmode="decimal" autocomplete="off"></label>
+         <label class="field">Proteína<input id="colacion-p" inputmode="decimal" autocomplete="off"></label>
+       </div>
+       <button type="button" class="go" data-action="colacion-libre">Anotar colación</button>`,
+    )}
+    ${ui.note && ui.tab === "comidas" ? `<p class="error">${esc(ui.note)}</p>` : ""}
+    ${rows}
+  </section>`;
 }
 
 function renderFreeDay(day) {
   const saved = state.meals[today()] ? ensureMeals(state, today()) : day || blankMeals();
-  const combo = saved.desayuno?.combo;
-  const buttons = combos(data)
-    .map(
-      (item) => `<button type="button" class="combo" data-meal="desayuno" data-combo="${esc(item.id)}" aria-pressed="${combo === item.id}">
-        <b>${esc(item.name)}</b><span>${fmtInt(item.kcal)} kcal · ${fmtNum(item.protein_g)} g</span><span class="small">${item.items.map((part) => esc(part.portion_label)).join(" + ")}</span></button>`,
-    )
-    .join("");
   const free = data.rules.free_day;
   const iso = today();
   return `<div class="head"><h1>Sábado</h1></div>
     ${weekStrip(iso, 1)}
     <p class="lead">Día libre. No pesás ni contás.</p>
     ${fold("Por qué", `<p>${esc(free.keep_one_protein_meal)}</p><p>${esc(free.next_day)}</p><p>${esc(free.creatine)}</p>`)}
-    <section class="card"><h2>Desayuno, si querés</h2>${buttons}</section>
-    ${renderCreatina()}
+    ${renderHoyCard(saved, iso)}
+    ${renderComboMeal("desayuno", "Desayuno, si querés", saved)}
     ${renderReference()}`;
 }
 
@@ -716,6 +844,7 @@ function renderReference() {
       <p>${esc(data.rules.tennis_or_padel)}</p>
       <p>${esc(data.rules.coffee)}</p>
       <p>${esc(data.rules.other_legumes)}</p>
+      <p>${esc(data.rules.protein_powder)}</p>
       ${queso ? `<p>${esc(queso)}</p>` : ""}
     </details>
     <details><summary>Cómo se cocina</summary><ul class="clean">${cook}</ul></details>

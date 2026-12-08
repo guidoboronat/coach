@@ -2,6 +2,8 @@
 
 App de gym y comidas para Guido. Se abre en el teléfono, no tiene cuenta y no manda nada a un servidor. Los números de las comidas viven en `data/comidas.json`: si cambia la lista, se reemplaza ese archivo.
 
+La carne del plato va de 130 a 150 g crudos. Hay 1 scoop de proteína por día (junto con la creatina). El objetivo sigue cerca de 170 g de proteína, con piso de 140 g, y las calorías en 2.700 / 2.450.
+
 Lunes, miércoles y viernes. Semana 1 es A-B-A y la semana 2 es B-A-B, contando desde el lunes 7 de diciembre de 2026. En Hoy se puede cambiar la rutina del día.
 
 ## Cómo correrla
