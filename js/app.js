@@ -640,25 +640,27 @@ function plateSvg(draft) {
   return `<div class="plate-wrap"><svg class="plate-svg" viewBox="0 0 200 200" role="img" aria-label="Plato: proteína, carbohidrato, verdura y aceite">${paths}<circle class="plate-core" cx="100" cy="100" r="34"/></svg><ul class="plate-key">${key}</ul></div>`;
 }
 
+function toggleRow(id, action, on, title, detail) {
+  return `<button type="button" class="toggle" id="${id}" data-action="${action}" role="switch" aria-checked="${on ? "true" : "false"}">
+    <span class="toggle-text"><b>${title}</b>${detail ? `<small>${detail}</small>` : ""}</span>
+    <span class="toggle-state"><span class="toggle-word">${on ? "Sí" : "No"}</span><i class="switch" aria-hidden="true"></i></span>
+  </button>`;
+}
+
 function renderHoyCard(day, iso) {
   const creatina = data.suplementos.creatina;
   const scoop = scoopOf(data, state.scoopBrand);
   const brand = state.scoopBrand || {};
-  const tennis = ![1, 3, 5].includes(weekday(iso));
   const marca = `<label class="field">Polvo (g)<input id="scoop-g" inputmode="decimal" value="${esc(brand.powder_g ?? scoop.powder_g)}"></label>
     <label class="field">kcal<input id="scoop-kcal" inputmode="decimal" value="${esc(brand.kcal ?? scoop.kcal)}"></label>
     <label class="field">Proteína (g)<input id="scoop-p" inputmode="decimal" value="${esc(brand.protein_g ?? scoop.p)}"></label>
     <p class="small">${esc(data.suplementos.scoop.note)}</p>`;
   return `<section class="card" id="creatina">
     <h2>Hoy</h2>
-    <div class="chips toggles">
-      <button type="button" class="chip" id="creatina-check" data-action="creatina" aria-pressed="${day.creatina ? "true" : "false"}">
-        <b>${day.creatina ? "Hoy la tomé" : "Creatina"}</b><small>${creatina.recommended_g} g</small>
-      </button>
-      <button type="button" class="chip" id="scoop-check" data-action="scoop" aria-pressed="${day.scoop ? "true" : "false"}">
-        <b>Scoop</b><small>${fmtNum(scoop.powder_g)} g · ${fmtInt(scoop.kcal)} kcal · ${fmtNum(scoop.p)} g</small>
-      </button>
-      ${tennis ? `<button type="button" class="chip" data-action="tennis" aria-pressed="${day.asTraining ? "true" : "false"}"><b>${day.asTraining ? "Porciones de entreno" : "Tenis o pádel"}</b></button>` : ""}
+    <div class="toggle-list">
+      ${toggleRow("creatina-check", "creatina", day.creatina, "Creatina", `${creatina.recommended_g} g`)}
+      ${toggleRow("scoop-check", "scoop", day.scoop, "Scoop de proteína", `${fmtNum(scoop.powder_g)} g · ${fmtInt(scoop.kcal)} kcal · ${fmtNum(scoop.p)} g`)}
+      ${toggleRow("tennis-check", "tennis", day.asTraining, "Tenis o pádel", "")}
     </div>
     ${fold("Marca del scoop", marca)}
     ${fold("Por qué", `<p>${esc(creatina.when)}</p><p>${esc(creatina.blood_test_note)}</p>`)}

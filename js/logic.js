@@ -237,7 +237,7 @@ export function blankMeals() {
   return {
     asTraining: false,
     creatina: false,
-    scoop: true,
+    scoop: false,
     desayuno: { items: [], skipped: false, scale: 1 },
     merienda: { items: [], skipped: false, scale: 1 },
     platos: [],

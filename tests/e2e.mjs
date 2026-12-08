@@ -58,6 +58,12 @@ await page.screenshot({ path: `${shots}/screenshot_hoy_viernes.png` });
 
 await page.locator("[data-tab=comidas]").click();
 await page.waitForSelector("#plate-kcal");
+// bloque Hoy: 3 interruptores juntos, el scoop arranca apagado y tenis aparece también en día de gym
+assert.equal(await page.locator("#creatina [role=switch]").count(), 3);
+assert.equal(await page.locator("#scoop-check").getAttribute("aria-checked"), "false");
+assert.equal(await page.locator("#tennis-check").count(), 1);
+await page.locator("#scoop-check").click();
+assert.equal(await page.locator("#scoop-check").getAttribute("aria-checked"), "true");
 await page.locator("[data-eslabon=proteina][data-id=pollo]").click();
 await page.locator("[data-eslabon=carbohidrato][data-id=arroz]").click();
 await page.locator("[data-eslabon=verdura][data-id=libre]").click();
@@ -68,7 +74,7 @@ await page.locator("[data-meal=desayuno][data-combo=huevos]").click();
 await page.waitForFunction(() => document.querySelector("#total-kcal")?.textContent?.includes("1.476"));
 assert.match(await page.locator("#total-protein").innerText(), /100,3/);
 await page.locator("#creatina-check").click();
-await page.waitForSelector("text=Hoy la tomé");
+await page.waitForSelector("#creatina-check[aria-checked=true]");
 await page.locator("#creatina").scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${shots}/screenshot_comidas_creatina.png` });
 await page.locator("[data-eslabon=proteina][data-id=pollo]").click();
