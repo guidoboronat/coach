@@ -291,11 +291,30 @@ export function portionOf(option, kind, half) {
   return { porcion: option.portion_label, kcal: option.kcal || 0, p: option.protein_g || 0 };
 }
 
+export const GRAMS_STEP = 10;
+
+export function clampGrams(value) {
+  const g = Math.round(Number(value));
+  if (!Number.isFinite(g)) return null;
+  return Math.min(500, Math.max(10, g));
+}
+
+// Gramos propios de la proteína del plato (opcional). Sin esto, manda la escala.
+export function adjustedGrams(selection) {
+  const g = Number(selection?.grams?.proteina);
+  return Number.isFinite(g) && g > 0 ? g : null;
+}
+
 export function plateTotals(selection, data, kind) {
   const carb = eslabon(data, "carbohidrato")?.options.find((item) => item.id === selection?.carbohidrato);
   const half = carb?.protein_rule?.type === "media_porcion";
+  const scale = normalizeScale(selection?.scale);
+  const own = adjustedGrams(selection);
   let kcal = 0;
   let p = 0;
+  let ownKcal = 0;
+  let ownP = 0;
+  let baseGrams = null;
   let ready = true;
   for (const id of ["proteina", "carbohidrato", "verdura", "extra"]) {
     const option = eslabon(data, id)?.options.find((item) => item.id === selection?.[id]);
@@ -304,11 +323,20 @@ export function plateTotals(selection, data, kind) {
       continue;
     }
     const portion = portionOf(option, kind, id === "proteina" && half);
+    if (id === "proteina") {
+      baseGrams = half && option.half ? option.half.portion_g : option.portion_g;
+      if (own != null && baseGrams) {
+        // proteína con gramos propios: kcal y proteína base × g / g base, sin escala
+        ownKcal = ((portion.kcal || 0) * own) / baseGrams;
+        ownP = ((portion.p || 0) * own) / baseGrams;
+        continue;
+      }
+    }
     kcal += portion.kcal || 0;
     p += portion.p || 0;
   }
-  const scale = normalizeScale(selection?.scale);
-  return { kcal: kcal * scale, p: p * scale, ready, half, scale };
+  const grams = baseGrams == null ? null : own != null ? own : baseGrams * scale;
+  return { kcal: kcal * scale + ownKcal, p: p * scale + ownP, ready, half, scale, grams, baseGrams, adjusted: own != null };
 }
 
 export function lentilConflict(platos, draft) {

@@ -178,12 +178,18 @@ export function ensureMeals(state, iso) {
   day.asTraining = Boolean(day.asTraining);
   day.creatina = Boolean(day.creatina);
   day.scoop = Boolean(day.scoop);
-  day.platos = day.platos.map((plate) => ({
-    ...plate,
-    verdura: plate.verdura || "libre",
-    extra: plate.extra || "aceite",
-    scale: normalizeScale(plate.scale),
-  }));
+  day.platos = day.platos.map((plate) => {
+    const next = {
+      ...plate,
+      verdura: plate.verdura || "libre",
+      extra: plate.extra || "aceite",
+      scale: normalizeScale(plate.scale),
+    };
+    const g = Number(plate.grams?.proteina);
+    if (Number.isFinite(g) && g > 0) next.grams = { proteina: g };
+    else delete next.grams;
+    return next;
+  });
   return day;
 }
 
