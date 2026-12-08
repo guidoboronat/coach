@@ -129,6 +129,25 @@ await page.locator("[data-action=adjust][data-target='2']").click();
 await page.locator("[data-action=grams][data-target='2'][data-delta='10']").click();
 saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
 assert.deepEqual(saved.meals["2026-12-11"].platos[2].grams, { proteina: 110 });
+// Mis ítems: crear "Oreo" sin proteína, anotar 2 con un toque en la cantidad y 6 con "Más"
+await page.locator("[data-action=mine-new][data-slot=colacion]").click();
+await page.locator("#mine-name").fill("Oreo");
+await page.locator("#mine-unit").fill("galletita");
+await page.locator("#mine-kcal").fill("53");
+await page.locator("[data-action=mine-save]").click();
+await page.locator("[data-action=mine-qty][data-qty='2']").click();
+let col = await page.locator("#colaciones").innerText();
+assert.match(col, /Oreo · 2 × galletita · 106 kcal · 0 g/);
+assert.match(col, /estimado/);
+await page.locator("[data-action=mine-pick][data-slot=colacion]").click();
+await page.locator("[data-action=mine-more]").click();
+await page.locator("[data-action=mine-step][data-delta='1']").click();
+assert.equal(await page.locator("#mine-qty-num").innerText(), "6");
+await page.locator("[data-action=mine-qty][data-qty='6']").click();
+saved = await page.evaluate(() => JSON.parse(localStorage.getItem("coach-entreno-v1")));
+assert.equal(saved.myItems.length, 1);
+const mine = saved.meals["2026-12-11"].colaciones.filter((c) => c.kind === "mio");
+assert.deepEqual(mine.map((c) => [c.name, c.qty, c.kcal, c.p]), [["Oreo", 2, 53, null], ["Oreo", 6, 53, null]]);
 
 await page.locator("[data-tab=progreso]").click();
 await page.locator("#weight-input").fill("86,5");

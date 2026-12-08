@@ -107,6 +107,29 @@ export function normalizeItems(list) {
   return out;
 }
 
+// Cada registro de un ítem propio guarda una copia de sus valores: editar el ítem no cambia días pasados.
+export function normalizeCustom(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const qty = num(raw.qty);
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name || qty == null || qty <= 0) continue;
+    const kcal = num(raw.kcal);
+    const p = num(raw.p);
+    out.push({
+      itemId: typeof raw.itemId === "string" ? raw.itemId : "",
+      name,
+      unit: typeof raw.unit === "string" && raw.unit.trim() ? raw.unit.trim() : "unidad",
+      kcal: kcal != null && kcal >= 0 ? kcal : null,
+      p: p != null && p >= 0 ? p : null,
+      qty,
+    });
+  }
+  return out;
+}
+
 export function migrate(raw) {
   const next = freshState();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return next;
@@ -149,7 +172,7 @@ export function ensureMeals(state, iso) {
     day[slot] = {
       combo: prev.combo || null,
       items,
-      custom: Array.isArray(prev.custom) ? prev.custom.filter((item) => item && typeof item === "object") : [],
+      custom: normalizeCustom(prev.custom),
       skipped: Boolean(prev.skipped),
       scale: normalizeScale(prev.scale),
     };
