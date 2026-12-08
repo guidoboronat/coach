@@ -369,6 +369,33 @@ export function byLastUsed(items) {
   return [...(items || [])].sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0));
 }
 
+// El catálogo se edita o se borra. Lo ya anotado guarda su propia copia y no entra acá.
+export function saveMyItem(items, draft, editingId) {
+  const list = (items || []).map((row) => ({ ...row }));
+  const name = String(draft?.name || "").trim();
+  if (!name) return { items: list, item: null };
+  const kcal = parseNum(draft.kcal);
+  const p = parseNum(draft.p);
+  const fields = {
+    name,
+    unit: String(draft?.unit || "").trim() || "unidad",
+    kcal: Number.isFinite(kcal) && kcal >= 0 ? kcal : null,
+    p: Number.isFinite(p) && p >= 0 ? p : null,
+  };
+  if (editingId) {
+    const prev = list.find((row) => row.id === editingId);
+    if (!prev) return { items: list, item: null };
+    const item = { ...prev, ...fields };
+    return { items: list.map((row) => (row.id === editingId ? item : row)), item };
+  }
+  const item = { id: draft.id, ...fields, lastUsed: Date.now() };
+  return { items: [...list, item], item };
+}
+
+export function deleteMyItem(items, id) {
+  return (items || []).filter((row) => row && row.id !== id);
+}
+
 function slotMacros(entry, data) {
   if (!entry || entry.skipped) return null;
   const ids = Array.isArray(entry.items) && entry.items.length ? entry.items : entry.combo ? [entry.combo] : [];

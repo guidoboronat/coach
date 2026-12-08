@@ -512,6 +512,26 @@ input[type="date"], .field input, .grow {
   .pads { grid-template-columns: 1fr; }
 }
 .est { color: var(--muted); font-size: 0.78rem; font-style: italic; font-weight: 400; opacity: 0.85; }
+.mine-row { display: inline-flex; align-items: stretch; max-width: 100%; }
+.mine-row .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.mine-edit {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 0;
+  padding: 6px 10px;
+  font-weight: 650;
+}
+.mine-edit[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.mine-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.mine-list button {
+  min-height: 40px;
+  padding: 6px 10px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.mine-form .text-btn { width: 100%; }
 .chip-new { display: flex; align-items: center; color: var(--accent); border-style: dashed; }
 .chip-new[aria-pressed="true"] { color: var(--accent-ink); border-style: solid; }
 .qty-panel, .mine-form { margin: 8px 0; padding: 10px; border-radius: 12px; background: var(--soft); display: grid; gap: 8px; }

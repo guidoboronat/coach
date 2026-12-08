@@ -4,7 +4,9 @@ import test from "node:test";
 import {
   blankMeals,
   byLastUsed,
+  deleteMyItem,
   isEstimated,
+  saveMyItem,
   dayKind,
   epley,
   lentilConflict,
@@ -229,4 +231,31 @@ test("Mis ítems: cantidad × valores por unidad, lo que falta cuenta 0 y se mar
   const day = ensureMeals({ meals: { d: { desayuno: { items: [], custom: [{ ...fit, qty: "2" }, { name: "", qty: 1 }] } } } }, "d");
   assert.equal(day.desayuno.custom.length, 1);
   assert.equal(day.desayuno.custom[0].qty, 2);
+});
+
+test("editar o borrar un ítem no cambia el total de lo ya anotado", () => {
+  const entry = { kind: "mio", itemId: "oreo", name: "Oreo", unit: "galletita", kcal: 53, p: 1, qty: 2 };
+  const log = {
+    desayuno: { items: [], custom: [], skipped: false },
+    merienda: { items: [], custom: [], skipped: false },
+    platos: [],
+    colaciones: [entry],
+    extras: [],
+  };
+  const before = mealTotals(log, data, "rest");
+  let items = [{ id: "oreo", name: "Oreo", unit: "galletita", kcal: 53, p: 1, lastUsed: 1 }];
+  items = saveMyItem(items, { name: "Oreo light", unit: "unidad", kcal: "10", p: "0" }, "oreo").items;
+  assert.equal(items[0].kcal, 10);
+  assert.equal(items[0].name, "Oreo light");
+  const edited = mealTotals(log, data, "rest");
+  assert.equal(edited.kcal, before.kcal);
+  assert.equal(edited.p, before.p);
+  assert.deepEqual(log.colaciones[0], entry);
+  items = deleteMyItem(items, "oreo");
+  assert.equal(items.length, 0);
+  const gone = mealTotals(log, data, "rest");
+  assert.equal(gone.kcal, before.kcal);
+  assert.equal(gone.p, before.p);
+  assert.equal(log.colaciones[0].kcal, 53);
+  assert.equal(log.colaciones[0].name, "Oreo");
 });
