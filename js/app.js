@@ -6,7 +6,9 @@ import {
   GRAMS_STEP,
   byLastUsed,
   customTotals,
+  deleteMyItem,
   isEstimated,
+  saveMyItem,
   blankPlate,
   dayKind,
   combos,
@@ -46,7 +48,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: { slot: null, itemId: null, more: false, qty: 5, form: false, draft: {}, error: "" } };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: blankMine() };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -71,8 +73,33 @@ function mealsIso() {
   return ui.viewDate || today();
 }
 
+function blankMine(extra = {}) {
+  return { slot: null, itemId: null, more: false, qty: 5, form: false, editingId: null, confirmDelete: false, draft: {}, error: "", ...extra };
+}
+
 function closeMine() {
-  ui.mine = { slot: null, itemId: null, more: false, qty: 5, form: false, draft: {}, error: "" };
+  ui.mine = blankMine();
+}
+
+function readMineDraft() {
+  const read = (id) => document.getElementById(id)?.value ?? ui.mine.draft?.[id.replace("mine-", "")] ?? "";
+  return { name: read("mine-name"), unit: read("mine-unit"), kcal: read("mine-kcal"), p: read("mine-p") };
+}
+
+function openMineEdit(slot, id) {
+  const item = (state.myItems || []).find((row) => row.id === id);
+  if (!item) return;
+  ui.mine = blankMine({
+    slot,
+    form: true,
+    editingId: item.id,
+    draft: {
+      name: item.name,
+      unit: item.unit,
+      kcal: item.kcal == null ? "" : String(item.kcal),
+      p: item.p == null ? "" : String(item.p),
+    },
+  });
 }
 
 function goDay(iso) {
@@ -132,14 +159,21 @@ function onClick(event) {
     render(false);
   } else if (name === "grams") nudgeGrams(action.dataset.target, Number(action.dataset.delta));
   else if (name === "mine-new") {
-    const same = ui.mine.slot === action.dataset.slot && ui.mine.form;
+    const same = ui.mine.slot === action.dataset.slot && ui.mine.form && !ui.mine.editingId;
     closeMine();
-    if (!same) ui.mine = { ...ui.mine, slot: action.dataset.slot, form: true };
+    if (!same) ui.mine = blankMine({ slot: action.dataset.slot, form: true });
     render(false);
   } else if (name === "mine-pick") {
     const same = ui.mine.slot === action.dataset.slot && ui.mine.itemId === action.dataset.id;
     closeMine();
-    if (!same) ui.mine = { ...ui.mine, slot: action.dataset.slot, itemId: action.dataset.id };
+    if (!same) ui.mine = blankMine({ slot: action.dataset.slot, itemId: action.dataset.id });
+    render(false);
+  } else if (name === "mine-edit") {
+    const slot = action.dataset.slot;
+    const id = action.dataset.id;
+    const same = ui.mine.slot === slot && ui.mine.editingId === id;
+    closeMine();
+    if (!same) openMineEdit(slot, id);
     render(false);
   } else if (name === "mine-qty") logMine(Number(action.dataset.qty));
   else if (name === "mine-more") {
@@ -150,6 +184,15 @@ function onClick(event) {
     ui.mine.qty = Math.min(99, Math.max(1, ui.mine.qty + Number(action.dataset.delta)));
     render(false);
   } else if (name === "mine-save") saveMine();
+  else if (name === "mine-delete") {
+    ui.mine.draft = readMineDraft();
+    ui.mine.confirmDelete = true;
+    render(false);
+  } else if (name === "mine-delete-no") {
+    ui.mine.draft = readMineDraft();
+    ui.mine.confirmDelete = false;
+    render(false);
+  } else if (name === "mine-delete-yes") deleteMine();
   else if (name === "remove-custom") removeCustom(action.dataset.slot, Number(action.dataset.index));
   else if (name === "day-prev") goDay(addDays(mealsIso(), -1));
   else if (name === "day-next") goDay(addDays(mealsIso(), 1));
@@ -369,29 +412,37 @@ function newItemId() {
 }
 
 function saveMine() {
-  const read = (id) => document.getElementById(id)?.value ?? "";
-  const draft = { name: read("mine-name").trim(), unit: read("mine-unit").trim(), kcal: read("mine-kcal"), p: read("mine-p") };
+  const draft = readMineDraft();
+  draft.name = draft.name.trim();
+  draft.unit = draft.unit.trim();
   ui.mine.draft = draft;
   if (!draft.name) {
     ui.mine.error = "Poné cómo se llama.";
+    ui.mine.confirmDelete = false;
     render(false);
     return;
   }
-  const kcal = parseNum(draft.kcal);
-  const p = parseNum(draft.p);
-  const item = {
-    id: newItemId(),
-    name: draft.name,
-    unit: draft.unit || "unidad",
-    kcal: Number.isFinite(kcal) && kcal >= 0 ? kcal : null,
-    p: Number.isFinite(p) && p >= 0 ? p : null,
-    lastUsed: Date.now(),
-  };
-  if (!Array.isArray(state.myItems)) state.myItems = [];
-  state.myItems.push(item);
+  const editingId = ui.mine.editingId;
+  if (!editingId) draft.id = newItemId();
+  const { items, item } = saveMyItem(state.myItems, draft, editingId);
+  if (!item) {
+    ui.mine.error = "No encontré ese ítem.";
+    render(false);
+    return;
+  }
+  state.myItems = items;
   const slot = ui.mine.slot;
   closeMine();
-  ui.mine = { ...ui.mine, slot, itemId: item.id };
+  if (!editingId) ui.mine = blankMine({ slot, itemId: item.id });
+  save();
+  render(false);
+}
+
+function deleteMine() {
+  const id = ui.mine.editingId;
+  if (!id) return;
+  state.myItems = deleteMyItem(state.myItems, id);
+  closeMine();
   save();
   render(false);
 }
@@ -962,9 +1013,26 @@ function qtyPanel(item) {
     <div class="qty-row" role="group" aria-label="Cantidad">${buttons}<button type="button" class="qty-btn" data-action="mine-more">Más</button></div></div>`;
 }
 
-function newItemForm() {
+function newItemForm(slot) {
   const d = ui.mine.draft || {};
+  const editing = Boolean(ui.mine.editingId);
+  const known = byLastUsed(state.myItems);
+  const list = !editing && known.length
+    ? `<div class="mine-list">${known
+        .map(
+          (item) => `<button type="button" data-action="mine-edit" data-slot="${slot}" data-id="${esc(item.id)}">${esc(item.name)}</button>`,
+        )
+        .join("")}</div>`
+    : "";
+  const label = (d.name || "").trim() || "este ítem";
+  const actions = ui.mine.confirmDelete
+    ? `<p class="error">¿Borrar ${esc(label)}?</p>
+       <button type="button" class="go" data-action="mine-delete-yes">Sí, borrar</button>
+       <button type="button" class="text-btn" data-action="mine-delete-no">No</button>`
+    : `<button type="button" class="go" data-action="mine-save">Guardar</button>
+       ${editing ? `<button type="button" class="text-btn" data-action="mine-delete">Borrar</button>` : ""}`;
   return `<div class="mine-form">
+    ${list}
     <label class="field">Nombre<input id="mine-name" autocomplete="off" value="${esc(d.name || "")}"></label>
     <label class="field">Unidad<input id="mine-unit" autocomplete="off" placeholder="unidad" value="${esc(d.unit || "")}"></label>
     <div class="split">
@@ -972,7 +1040,7 @@ function newItemForm() {
       <label class="field">Proteína (g) por unidad<input id="mine-p" inputmode="decimal" autocomplete="off" placeholder="opcional" value="${esc(d.p || "")}"></label>
     </div>
     ${ui.mine.error ? `<p class="error">${esc(ui.mine.error)}</p>` : ""}
-    <button type="button" class="go" data-action="mine-save">Guardar</button>
+    ${actions}
   </div>`;
 }
 
@@ -980,13 +1048,13 @@ function renderMine(slot) {
   const here = ui.mine.slot === slot;
   const chips = byLastUsed(state.myItems)
     .map(
-      (item) => `<button type="button" class="chip" data-action="mine-pick" data-slot="${slot}" data-id="${esc(item.id)}" aria-pressed="${here && ui.mine.itemId === item.id}"><b>${esc(item.name)}</b><small>${itemInfo(item)}</small></button>`,
+      (item) => `<span class="mine-row"><button type="button" class="chip" data-action="mine-pick" data-slot="${slot}" data-id="${esc(item.id)}" aria-pressed="${here && ui.mine.itemId === item.id}"><b>${esc(item.name)}</b><small>${itemInfo(item)}</small></button><button type="button" class="text-btn mine-edit" data-action="mine-edit" data-slot="${slot}" data-id="${esc(item.id)}" aria-pressed="${here && ui.mine.editingId === item.id}" aria-label="Editar ${esc(item.name)}">Editar</button></span>`,
     )
     .join("");
   const item = here && ui.mine.itemId ? (state.myItems || []).find((row) => row.id === ui.mine.itemId) : null;
-  const panel = item ? qtyPanel(item) : here && ui.mine.form ? newItemForm() : "";
+  const panel = item ? qtyPanel(item) : here && ui.mine.form ? newItemForm(slot) : "";
   return `<h3 class="small">Mis ítems</h3>
-    <div class="chips">${chips}<button type="button" class="chip chip-new" data-action="mine-new" data-slot="${slot}" aria-pressed="${here && ui.mine.form}"><b>+ Nuevo</b></button></div>
+    <div class="chips">${chips}<button type="button" class="chip chip-new" data-action="mine-new" data-slot="${slot}" aria-pressed="${here && ui.mine.form && !ui.mine.editingId}"><b>+ Nuevo</b></button></div>
     ${panel}`;
 }
 
