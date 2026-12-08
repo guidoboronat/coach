@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import {
+  blankMeals,
   dayKind,
   epley,
   lentilConflict,
@@ -13,7 +14,7 @@ import {
   suggestion,
 } from "../js/logic.js";
 import { EXERCISES } from "../js/plan.js";
-import { migrate } from "../js/storage.js";
+import { ensureMeals, migrate } from "../js/storage.js";
 
 const data = JSON.parse(fs.readFileSync(new URL("../data/comidas.json", import.meta.url), "utf8"));
 const proteina = data.eslabones.proteina;
@@ -176,4 +177,12 @@ test("migrate conserva la marca del scoop y Mis ítems", () => {
   assert.deepEqual(next.myItems[0], { id: "oreo", name: "Oreo", unit: "galletita", kcal: 53, p: null, lastUsed: 5 });
   assert.deepEqual(migrate({ version: 1 }).myItems, []);
   assert.equal(migrate({ version: 1 }).scoopBrand, undefined);
+});
+
+test("el scoop arranca apagado en días nuevos y los días viejos no se tocan", () => {
+  assert.equal(blankMeals().scoop, false);
+  const state = { meals: { "2026-12-07": { scoop: true, creatina: true }, "2026-12-06": { creatina: true } } };
+  assert.equal(ensureMeals(state, "2026-12-07").scoop, true);
+  assert.equal(ensureMeals(state, "2026-12-06").scoop, false);
+  assert.equal(ensureMeals(state, "2026-12-09").scoop, false);
 });
