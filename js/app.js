@@ -15,8 +15,9 @@ import {
   fmtInt,
   fmtKg,
   fmtNum,
+  baseLoad,
   formatDay,
-  lastSets,
+  lastWork,
   mealTotals,
   nextTraining,
   parseNum,
@@ -27,7 +28,6 @@ import {
   routineIdFor,
   sessionCounts,
   streakInfo,
-  suggestion,
   targetsFor,
   todayISO,
   weekStart,
@@ -95,8 +95,7 @@ function onClick(event) {
   } else if (name === "skip-rest") {
     ui.restUntil = 0;
     render();
-  } else if (name === "apply-suggestion") applySuggestion(action.dataset.kg);
-  else if (name === "skip-meal") skipMeal(action.dataset.meal);
+  }   else if (name === "skip-meal") skipMeal(action.dataset.meal);
   else if (name === "unskip") unskip(action.dataset.meal);
   else if (name === "log-plate") logPlate();
   else if (name === "remove-plate") removePlate(Number(action.dataset.index));
@@ -122,13 +121,11 @@ function onChange(event) {
 
 function nudge(button) {
   const field = button.dataset.step;
-  const dir = Number(button.dataset.dir);
   const input = button.parentElement.querySelector("input");
   const current = parseNum(input.value);
   const base = Number.isFinite(current) ? current : 0;
-  const metric = button.dataset.metric;
-  const step = field === "kg" ? 2.5 : metric === "sec" ? 5 : 1;
-  const next = Math.max(0, Math.round((base + dir * step) * 10) / 10);
+  const delta = Number(button.dataset.delta);
+  const next = Math.max(0, Math.round((base + delta) * 10) / 10);
   input.value = field === "kg" ? fmtKg(next) : String(Math.round(next));
 }
 
@@ -203,11 +200,6 @@ function corregir(index) {
   sets.splice(index);
   save();
   render();
-}
-
-function applySuggestion(kg) {
-  const input = document.querySelector("[data-current-set] [data-field=kg]");
-  if (input) input.value = fmtKg(Number(kg));
 }
 
 function skipMeal(meal) {
@@ -376,8 +368,6 @@ function renderHoy() {
   const ex = routine.exercises[ui.exercise];
   const sets = session?.exercises?.[ex.id]?.sets || [];
   const allDone = firstGap(session, routine) == null && started;
-  const prev = lastSets(state.sessions, ex.id, iso);
-  const hint = suggestion(ex, prev);
   const dots = routine.exercises
     .map((item, index) => {
       const n = session?.exercises?.[item.id]?.sets?.length || 0;
@@ -393,39 +383,29 @@ function renderHoy() {
     .join("");
   const editorIndex = sets.length;
   const showEditor = editorIndex < ex.sets;
-  const prefill = prev?.[editorIndex] || prev?.[prev.length - 1];
-  const kgValue = prefill?.kg != null ? fmtKg(prefill.kg) : "";
-  const repsValue = prefill?.reps != null ? String(prefill.reps) : "";
-  const suggestedKg = prefill?.kg != null && hint ? prefill.kg + hint.addKg : null;
-  const banner = hint
-    ? `<div class="suggestion" data-suggestion><p>${esc(hint.text)}</p>${
-        suggestedKg != null && showEditor
-          ? `<button type="button" class="text-btn" data-action="apply-suggestion" data-kg="${suggestedKg}">Usar ${esc(fmtKg(suggestedKg))} kg</button>`
-          : ""
-      }</div>`
-    : "";
-  const lastLine = prev
-    ? `<p class="small muted">La vez pasada: ${prev
-        .map((set) => (ex.metric === "sec" ? `${set.reps} s` : `${fmtKg(set.kg)} × ${set.reps}`))
-        .join(", ")}</p>`
-    : `<p class="small muted">Primera vez. Dejá 2 reps en reserva.</p>`;
+  const work = lastWork(state.sessions, ex.id, iso);
+  const load = baseLoad(ex, work?.sets, editorIndex);
+  const kgValue = load.kg != null ? fmtKg(load.kg) : "";
+  const repsValue = load.reps != null ? String(load.reps) : "";
+  const weightPad = ex.metric === "sec"
+    ? ""
+    : `<label class="pad${load.bumped ? " is-bump" : ""}"><span${load.bumped ? " data-suggestion" : ""}>Peso${load.bumped ? ` · +${fmtKg(load.addKg)} kg` : ""}</span><div class="pad-row wide">
+        <button type="button" class="step" data-step="kg" data-delta="-5" aria-label="Bajar 5 kilos">−5</button>
+        <button type="button" class="step" data-step="kg" data-delta="-2.5" aria-label="Bajar 2,5 kilos">−2,5</button>
+        <input data-field="kg" inputmode="decimal" enterkeyhint="done" value="${esc(kgValue)}" autocomplete="off">
+        <button type="button" class="step" data-step="kg" data-delta="2.5" aria-label="Subir 2,5 kilos">+2,5</button>
+        <button type="button" class="step" data-step="kg" data-delta="5" aria-label="Subir 5 kilos">+5</button>
+      </div></label>`;
+  const repDelta = ex.metric === "sec" ? 5 : 1;
   const editor = showEditor
     ? `<div data-current-set>
         <p><strong>Serie ${editorIndex + 1} de ${ex.sets}</strong></p>
         <div class="pads">
-          ${
-            ex.metric === "sec"
-              ? ""
-              : `<label class="pad"><span>Peso (kg)</span><div class="pad-row">
-                  <button type="button" class="step" data-step="kg" data-dir="-1" aria-label="Bajar 2,5 kilos">−</button>
-                  <input data-field="kg" inputmode="decimal" enterkeyhint="done" value="${esc(kgValue)}" autocomplete="off">
-                  <button type="button" class="step" data-step="kg" data-dir="1" aria-label="Subir 2,5 kilos">+</button>
-                </div></label>`
-          }
+          ${weightPad}
           <label class="pad"><span>${ex.metric === "sec" ? "Segundos" : "Reps"}</span><div class="pad-row">
-            <button type="button" class="step" data-step="reps" data-metric="${ex.metric || "reps"}" data-dir="-1" aria-label="Bajar">−</button>
+            <button type="button" class="step mark" data-step="reps" data-delta="-${repDelta}" aria-label="Bajar ${repDelta}">−</button>
             <input data-field="reps" inputmode="numeric" enterkeyhint="done" value="${esc(repsValue)}" autocomplete="off">
-            <button type="button" class="step" data-step="reps" data-metric="${ex.metric || "reps"}" data-dir="1" aria-label="Subir">+</button>
+            <button type="button" class="step mark" data-step="reps" data-delta="${repDelta}" aria-label="Subir ${repDelta}">+</button>
           </div></label>
         </div>
         <button type="button" class="go" data-action="confirm-set">Listo</button>
@@ -435,12 +415,13 @@ function renderHoy() {
   const finished = allDone ? `<p class="done-line">Sesión anotada.</p>` : "";
   const warm = ui.exercise === 0 && !started ? `<p class="small">Calor: 10 min de bici.</p>` : "";
   const how = fold("Cómo se hace", `<ul class="cues">${ex.cues.map((cue) => `<li>${esc(cue)}</li>`).join("")}</ul>`);
+  const lastLine = work ? `<p class="last">${esc(lastSummary(ex, work))}</p>` : `<p class="last">Primera vez.</p>`;
   return `${restBar()}${head}
     <div class="row"><strong>Rutina ${esc(routine.id)}</strong>
       <button type="button" class="text-btn" data-action="toggle-routine">Cambiar a ${routine.id === "A" ? "B" : "A"}</button>
     </div>
     <div class="dots">${dots}</div>
-    ${finished}${banner}
+    ${finished}
     <section class="card" data-current-exercise="${esc(ex.id)}" data-sets="${ex.sets}" data-metric="${ex.metric || "reps"}" data-rep-max="${ex.repMax}">
       <div class="figure">${drawing(ex.id)}</div>
       <h2>${esc(ex.name)}</h2>
@@ -452,6 +433,22 @@ function renderHoy() {
       ${editor}
     </section>
     ${renderCreatina()}`;
+}
+
+const SHORT_DAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+function shortWhen(iso) {
+  const [, month, day] = iso.split("-").map(Number);
+  return `${SHORT_DAYS[weekday(iso)]} ${day}/${month}`;
+}
+
+function lastSummary(ex, work) {
+  const when = shortWhen(work.date);
+  const sets = work.sets;
+  if (ex.metric === "sec") return `Última vez (${when}): ${sets.map((set) => set.reps).join("/")} s`;
+  const same = sets.every((set) => set.kg === sets[0].kg);
+  if (same) return `Última vez (${when}): ${fmtKg(sets[0].kg)} kg · ${sets.map((set) => set.reps).join("/")}`;
+  return `Última vez (${when}): ${sets.map((set) => `${fmtKg(set.kg)}×${set.reps}`).join(" · ")}`;
 }
 
 function visibleCopy(text) {

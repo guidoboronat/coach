@@ -148,6 +148,47 @@ export function lastSets(sessions, exerciseId, today) {
   return prev[0] ? prev[0].exercises[exerciseId].sets.filter(Boolean) : null;
 }
 
+export function lastWork(sessions, exerciseId, today) {
+  const prev = (sessions || [])
+    .filter((s) => s.date < today && s.exercises?.[exerciseId]?.sets?.some(Boolean))
+    .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  if (!prev) return null;
+  return { date: prev.date, sets: prev.exercises[exerciseId].sets.filter(Boolean) };
+}
+
+// Peso para precargar la serie cuando todavía no hay historial. No cambia la progresión.
+export const START_KG = {
+  prensa: 40,
+  "press-pecho": 15,
+  remo: 20,
+  hombros: 10,
+  rdl: 8,
+  hack: 20,
+  "press-mancuernas": 8,
+  jalon: 20,
+  "hombros-mancuernas": 6,
+  laterales: 4,
+};
+
+export function baseLoad(ex, sets, index) {
+  const prev = (sets || []).filter(Boolean);
+  const row = prev[index] || prev[prev.length - 1] || null;
+  const hint = suggestion(ex, prev.length ? prev : null);
+  if (ex.metric === "sec") {
+    return { reps: row?.reps ?? ex.repMin, bumped: false, addKg: 0 };
+  }
+  if (row && Number.isFinite(row.kg)) {
+    return {
+      kg: hint ? row.kg + hint.addKg : row.kg,
+      reps: row.reps,
+      bumped: Boolean(hint),
+      addKg: hint?.addKg || 0,
+    };
+  }
+  const reps = ex.repMin <= 10 && ex.repMax >= 10 ? 10 : ex.repMin;
+  return { kg: START_KG[ex.id] ?? 10, reps, bumped: false, addKg: 0 };
+}
+
 export function sessionCounts(session) {
   if (!session?.exercises) return false;
   return Object.values(session.exercises).some((ex) => (ex?.sets || []).some((s) => s && s.reps > 0));

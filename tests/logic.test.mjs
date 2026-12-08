@@ -9,6 +9,7 @@ import {
   plateTotals,
   routineIdFor,
   streakInfo,
+  baseLoad,
   suggestion,
 } from "../js/logic.js";
 import { EXERCISES } from "../js/plan.js";
@@ -41,6 +42,23 @@ test("Epley y la doble progresión", () => {
   assert.equal(suggestion(EXERCISES.prensa, [{ kg: 40, reps: 12 }, { kg: 40, reps: 12 }, { kg: 40, reps: 11 }]), null);
   assert.equal(suggestion(EXERCISES.plancha, [{ reps: 30 }, { reps: 30 }]), null);
   assert.match(suggestion(EXERCISES.rdl, hit).text, /5 kg en total/);
+});
+
+test("la carga arranca en la serie anterior y sube si cerró el rango", () => {
+  assert.equal(baseLoad(EXERCISES.prensa, null, 0).kg, 40);
+  assert.equal(baseLoad(EXERCISES.prensa, null, 0).reps, 10);
+  assert.equal(baseLoad(EXERCISES.laterales, null, 0).reps, 12);
+  const mixed = [{ kg: 40, reps: 12 }, { kg: 40, reps: 11 }, { kg: 42.5, reps: 10 }];
+  assert.equal(baseLoad(EXERCISES.prensa, mixed, 1).kg, 40);
+  assert.equal(baseLoad(EXERCISES.prensa, mixed, 1).reps, 11);
+  assert.equal(baseLoad(EXERCISES.prensa, mixed, 2).kg, 42.5);
+  assert.equal(baseLoad(EXERCISES.prensa, mixed, 0).bumped, false);
+  const hit = [{ kg: 40, reps: 12 }, { kg: 40, reps: 12 }, { kg: 40, reps: 12 }];
+  assert.equal(baseLoad(EXERCISES.prensa, hit, 0).kg, 45);
+  assert.equal(baseLoad(EXERCISES.prensa, hit, 0).bumped, true);
+  assert.equal(baseLoad(EXERCISES["press-pecho"], hit, 2).kg, 42.5);
+  assert.equal(baseLoad(EXERCISES.plancha, [{ reps: 30 }, { reps: 30 }], 1).reps, 30);
+  assert.equal(baseLoad(EXERCISES.plancha, null, 0).reps, 30);
 });
 
 test("racha y dos faltas seguidas", () => {

@@ -10,6 +10,8 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, devi
 await page.clock.install({ time: new Date(2026, 11, 7, 19, 0, 0) });
 await page.goto(base);
 await page.waitForSelector("[data-current-exercise]");
+assert.equal(await page.locator("[data-field=kg]").inputValue(), "40");
+assert.equal(await page.locator("[data-field=reps]").inputValue(), "10");
 
 async function logSession() {
   for (let guard = 0; guard < 30; guard++) {
@@ -43,8 +45,8 @@ await page.reload();
 await page.waitForSelector("[data-suggestion]");
 const suggestion = await page.locator("[data-suggestion]").innerText();
 assert.match(suggestion, /5 kg/);
-assert.equal(await page.locator("[data-field=kg]").inputValue(), "40");
-assert.match(await page.locator("body").innerText(), /La vez pasada: 40/);
+assert.equal(await page.locator("[data-field=kg]").inputValue(), "45");
+assert.match(await page.locator("body").innerText(), /Última vez \(lun 7\/12\): 40 kg · 12\/12\/12/);
 
 await page.locator("[data-action=toggle-routine]").click();
 await page.waitForSelector("text=Rutina B");
