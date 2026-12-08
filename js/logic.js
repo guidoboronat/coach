@@ -238,8 +238,8 @@ export function blankMeals() {
     asTraining: false,
     creatina: false,
     scoop: false,
-    desayuno: { items: [], skipped: false, scale: 1 },
-    merienda: { items: [], skipped: false, scale: 1 },
+    desayuno: { items: [], custom: [], skipped: false, scale: 1 },
+    merienda: { items: [], custom: [], skipped: false, scale: 1 },
     platos: [],
     colaciones: [],
     extras: [],
@@ -355,6 +355,20 @@ export function skipMakeup(data) {
   };
 }
 
+// Mis ítems: kcal y p son por unidad y pueden faltar. Lo que falta cuenta 0 y se marca "estimado".
+export function isEstimated(item) {
+  return !Number.isFinite(Number(item?.kcal)) || item?.kcal == null || !Number.isFinite(Number(item?.p)) || item?.p == null;
+}
+
+export function customTotals(entry) {
+  const qty = Number(entry?.qty) || 0;
+  return { kcal: qty * (Number(entry?.kcal) || 0), p: qty * (Number(entry?.p) || 0) };
+}
+
+export function byLastUsed(items) {
+  return [...(items || [])].sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0));
+}
+
 function slotMacros(entry, data) {
   if (!entry || entry.skipped) return null;
   const ids = Array.isArray(entry.items) && entry.items.length ? entry.items : entry.combo ? [entry.combo] : [];
@@ -368,9 +382,17 @@ function slotMacros(entry, data) {
     p += combo.protein_g;
     count += 1;
   }
-  if (!count) return null;
   const scale = normalizeScale(entry.scale);
-  return { kcal: kcal * scale, p: p * scale };
+  kcal *= scale;
+  p *= scale;
+  for (const item of entry.custom || []) {
+    const got = customTotals(item);
+    kcal += got.kcal;
+    p += got.p;
+    count += 1;
+  }
+  if (!count) return null;
+  return { kcal, p };
 }
 
 export function mealTotals(log, data, kind, scoopOverride) {
@@ -398,7 +420,11 @@ export function mealTotals(log, data, kind, scoopOverride) {
   }
   for (const item of log.colaciones || []) {
     const scale = normalizeScale(item.scale);
-    if (item.kind === "libre") {
+    if (item.kind === "mio") {
+      const got = customTotals(item);
+      kcal += got.kcal;
+      p += got.p;
+    } else if (item.kind === "libre") {
       kcal += (Number(item.kcal) || 0) * scale;
       p += (Number(item.p) || 0) * scale;
     } else {

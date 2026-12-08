@@ -3,6 +3,8 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   blankMeals,
+  byLastUsed,
+  isEstimated,
   dayKind,
   epley,
   lentilConflict,
@@ -210,4 +212,21 @@ test("gramos propios de la proteína: kcal y proteína base × g / g base, sin e
   const stored = ensureMeals({ meals: { d: { platos: [{ ...plate, grams: { proteina: "90" } }, { ...plate, grams: { proteina: 0 } }] } } }, "d");
   assert.deepEqual(stored.platos[0].grams, { proteina: 90 });
   assert.equal(stored.platos[1].grams, undefined);
+});
+
+test("Mis ítems: cantidad × valores por unidad, lo que falta cuenta 0 y se marca estimado", () => {
+  const oreo = { kind: "mio", itemId: "a", name: "Oreo", unit: "galletita", kcal: 53, p: null, qty: 3 };
+  const fit = { itemId: "b", name: "Fit", unit: "galletita", kcal: 30, p: 0.5, qty: 2 };
+  assert.equal(isEstimated(oreo), true);
+  assert.equal(isEstimated(fit), false);
+  assert.equal(isEstimated({ kcal: null, p: null }), true);
+  const log = { desayuno: { items: [], custom: [fit], skipped: false }, merienda: { items: [], skipped: false }, platos: [], colaciones: [oreo], extras: [] };
+  const totals = mealTotals(log, data, "rest");
+  assert.equal(totals.kcal, 3 * 53 + 2 * 30);
+  assert.equal(totals.p, 0 + 2 * 0.5);
+  assert.equal(totals.eaten, 1);
+  assert.deepEqual(byLastUsed([{ id: "x", lastUsed: 1 }, { id: "y", lastUsed: 9 }, { id: "z" }]).map((i) => i.id), ["y", "x", "z"]);
+  const day = ensureMeals({ meals: { d: { desayuno: { items: [], custom: [{ ...fit, qty: "2" }, { name: "", qty: 1 }] } } } }, "d");
+  assert.equal(day.desayuno.custom.length, 1);
+  assert.equal(day.desayuno.custom[0].qty, 2);
 });

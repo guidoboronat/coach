@@ -4,6 +4,9 @@ import {
   blankMeals,
   clampGrams,
   GRAMS_STEP,
+  byLastUsed,
+  customTotals,
+  isEstimated,
   blankPlate,
   dayKind,
   combos,
@@ -43,7 +46,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: { slot: null, itemId: null, more: false, qty: 5, form: false, draft: {}, error: "" } };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -68,7 +71,12 @@ function mealsIso() {
   return ui.viewDate || today();
 }
 
+function closeMine() {
+  ui.mine = { slot: null, itemId: null, more: false, qty: 5, form: false, draft: {}, error: "" };
+}
+
 function goDay(iso) {
+  closeMine();
   ui.viewDate = iso && iso < today() ? iso : null;
   ui.note = "";
   ui.draft = blankPlate();
@@ -85,6 +93,7 @@ function onClick(event) {
   if (tab) {
     ui.tab = tab.dataset.tab;
     ui.viewDate = null;
+    closeMine();
     ui.note = "";
     render(true);
     return;
@@ -122,6 +131,26 @@ function onClick(event) {
     ui.adjust = ui.adjust === action.dataset.target ? null : action.dataset.target;
     render(false);
   } else if (name === "grams") nudgeGrams(action.dataset.target, Number(action.dataset.delta));
+  else if (name === "mine-new") {
+    const same = ui.mine.slot === action.dataset.slot && ui.mine.form;
+    closeMine();
+    if (!same) ui.mine = { ...ui.mine, slot: action.dataset.slot, form: true };
+    render(false);
+  } else if (name === "mine-pick") {
+    const same = ui.mine.slot === action.dataset.slot && ui.mine.itemId === action.dataset.id;
+    closeMine();
+    if (!same) ui.mine = { ...ui.mine, slot: action.dataset.slot, itemId: action.dataset.id };
+    render(false);
+  } else if (name === "mine-qty") logMine(Number(action.dataset.qty));
+  else if (name === "mine-more") {
+    ui.mine.more = true;
+    ui.mine.qty = 5;
+    render(false);
+  } else if (name === "mine-step") {
+    ui.mine.qty = Math.min(99, Math.max(1, ui.mine.qty + Number(action.dataset.delta)));
+    render(false);
+  } else if (name === "mine-save") saveMine();
+  else if (name === "remove-custom") removeCustom(action.dataset.slot, Number(action.dataset.index));
   else if (name === "day-prev") goDay(addDays(mealsIso(), -1));
   else if (name === "day-next") goDay(addDays(mealsIso(), 1));
   else if (name === "go-today") goDay(null);
@@ -253,6 +282,7 @@ function skipMeal(meal) {
   day[meal].skipped = true;
   day[meal].combo = null;
   day[meal].items = [];
+  day[meal].custom = [];
   save();
   render();
 }
@@ -330,6 +360,62 @@ function addLibreColacion() {
     scale: 1,
   });
   ui.note = "";
+  save();
+  render(false);
+}
+
+function newItemId() {
+  return "mi-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function saveMine() {
+  const read = (id) => document.getElementById(id)?.value ?? "";
+  const draft = { name: read("mine-name").trim(), unit: read("mine-unit").trim(), kcal: read("mine-kcal"), p: read("mine-p") };
+  ui.mine.draft = draft;
+  if (!draft.name) {
+    ui.mine.error = "Poné cómo se llama.";
+    render(false);
+    return;
+  }
+  const kcal = parseNum(draft.kcal);
+  const p = parseNum(draft.p);
+  const item = {
+    id: newItemId(),
+    name: draft.name,
+    unit: draft.unit || "unidad",
+    kcal: Number.isFinite(kcal) && kcal >= 0 ? kcal : null,
+    p: Number.isFinite(p) && p >= 0 ? p : null,
+    lastUsed: Date.now(),
+  };
+  if (!Array.isArray(state.myItems)) state.myItems = [];
+  state.myItems.push(item);
+  const slot = ui.mine.slot;
+  closeMine();
+  ui.mine = { ...ui.mine, slot, itemId: item.id };
+  save();
+  render(false);
+}
+
+function logMine(qty) {
+  const item = (state.myItems || []).find((row) => row.id === ui.mine.itemId);
+  const slot = ui.mine.slot;
+  if (!item || !slot || !(qty > 0)) return;
+  const day = ensureMeals(state, mealsIso());
+  const entry = { itemId: item.id, name: item.name, unit: item.unit, kcal: item.kcal, p: item.p, qty };
+  if (slot === "colacion") day.colaciones.push({ ...entry, kind: "mio", scale: 1 });
+  else {
+    day[slot].skipped = false;
+    day[slot].custom.push(entry);
+  }
+  item.lastUsed = Date.now();
+  closeMine();
+  save();
+  render(false);
+}
+
+function removeCustom(slot, index) {
+  const day = ensureMeals(state, mealsIso());
+  day[slot]?.custom.splice(index, 1);
   save();
   render(false);
 }
@@ -845,6 +931,65 @@ function renderLoggedPlates(day, kind) {
   return `<section class="card"><h2>Platos de hoy</h2>${rows}</section>`;
 }
 
+function customLine(entry) {
+  const got = customTotals(entry);
+  const est = isEstimated(entry) ? `<small class="est">estimado</small>` : "";
+  return `${esc(entry.name)} · ${fmtNum(Number(entry.qty))} × ${esc(entry.unit)} · ${fmtInt(got.kcal)} kcal · ${fmtNum(got.p)} g ${est}`;
+}
+
+function itemInfo(item) {
+  const bits = [esc(item.unit)];
+  if (item.kcal != null) bits.push(`${fmtNum(item.kcal)} kcal`);
+  if (item.p != null) bits.push(`${fmtNum(item.p)} g`);
+  if (isEstimated(item)) bits.push(`<span class="est">estimado</span>`);
+  return bits.join(" · ");
+}
+
+function qtyPanel(item) {
+  const buttons = [1, 2, 3, 4]
+    .map((n) => `<button type="button" class="qty-btn" data-action="mine-qty" data-qty="${n}">${n}</button>`)
+    .join("");
+  if (ui.mine.more) {
+    return `<div class="qty-panel"><p class="small"><b>${esc(item.name)}</b> · ${esc(item.unit)}</p>
+      <div class="qty-more">
+        <button type="button" class="qty-step" data-action="mine-step" data-delta="-1" aria-label="Menos">−</button>
+        <b class="qty-num" id="mine-qty-num">${ui.mine.qty}</b>
+        <button type="button" class="qty-step" data-action="mine-step" data-delta="1" aria-label="Más">+</button>
+      </div>
+      <button type="button" class="go" data-action="mine-qty" data-qty="${ui.mine.qty}">Anotar ${ui.mine.qty}</button></div>`;
+  }
+  return `<div class="qty-panel"><p class="small"><b>${esc(item.name)}</b> · ¿cuántas ${esc(item.unit)}?</p>
+    <div class="qty-row" role="group" aria-label="Cantidad">${buttons}<button type="button" class="qty-btn" data-action="mine-more">Más</button></div></div>`;
+}
+
+function newItemForm() {
+  const d = ui.mine.draft || {};
+  return `<div class="mine-form">
+    <label class="field">Nombre<input id="mine-name" autocomplete="off" value="${esc(d.name || "")}"></label>
+    <label class="field">Unidad<input id="mine-unit" autocomplete="off" placeholder="unidad" value="${esc(d.unit || "")}"></label>
+    <div class="split">
+      <label class="field">kcal por unidad<input id="mine-kcal" inputmode="decimal" autocomplete="off" placeholder="opcional" value="${esc(d.kcal || "")}"></label>
+      <label class="field">Proteína (g) por unidad<input id="mine-p" inputmode="decimal" autocomplete="off" placeholder="opcional" value="${esc(d.p || "")}"></label>
+    </div>
+    ${ui.mine.error ? `<p class="error">${esc(ui.mine.error)}</p>` : ""}
+    <button type="button" class="go" data-action="mine-save">Guardar</button>
+  </div>`;
+}
+
+function renderMine(slot) {
+  const here = ui.mine.slot === slot;
+  const chips = byLastUsed(state.myItems)
+    .map(
+      (item) => `<button type="button" class="chip" data-action="mine-pick" data-slot="${slot}" data-id="${esc(item.id)}" aria-pressed="${here && ui.mine.itemId === item.id}"><b>${esc(item.name)}</b><small>${itemInfo(item)}</small></button>`,
+    )
+    .join("");
+  const item = here && ui.mine.itemId ? (state.myItems || []).find((row) => row.id === ui.mine.itemId) : null;
+  const panel = item ? qtyPanel(item) : here && ui.mine.form ? newItemForm() : "";
+  return `<h3 class="small">Mis ítems</h3>
+    <div class="chips">${chips}<button type="button" class="chip chip-new" data-action="mine-new" data-slot="${slot}" aria-pressed="${here && ui.mine.form}"><b>+ Nuevo</b></button></div>
+    ${panel}`;
+}
+
 function renderComboMeal(id, title, day) {
   const entry = day[id] || { items: [], skipped: false, scale: 1 };
   const selected = new Set(entry.items || []);
@@ -866,13 +1011,22 @@ function renderComboMeal(id, title, day) {
     })
     .join("");
   const scale = selected.size ? scaleRow(entry.scale, id) : "";
+  const mine = (entry.custom || [])
+    .map(
+      (item, index) => `<div class="done-set"><span>${customLine(item)}</span><button type="button" class="text-btn" data-action="remove-custom" data-slot="${id}" data-index="${index}">Sacar</button></div>`,
+    )
+    .join("");
   return `<section class="card" id="meal-${id}"><div class="row"><h2>${esc(title)}</h2><button type="button" class="text-btn" data-action="skip-meal" data-meal="${id}">Me la salteé</button></div>
-    ${buttons}${scale}</section>`;
+    ${buttons}${scale}${mine}
+    ${renderMine(id)}</section>`;
 }
 
 function renderColaciones(day) {
   const rows = (day.colaciones || [])
     .map((item, index) => {
+      if (item.kind === "mio") {
+        return `<div class="colacion"><div class="done-set"><span>${customLine(item)}</span><button type="button" class="text-btn" data-action="remove-colacion" data-index="${index}">Sacar</button></div></div>`;
+      }
       const preset = item.kind === "libre" ? null : (data.colaciones || []).find((row) => row.id === item.id);
       const name = item.kind === "libre" ? item.name : preset?.name || item.id;
       const kcal = (item.kind === "libre" ? Number(item.kcal) || 0 : preset?.kcal || 0) * normalizeScale(item.scale);
@@ -891,6 +1045,7 @@ function renderColaciones(day) {
   return `<section class="card" id="colaciones">
     <h2>Colación</h2>
     <div class="chips">${presets}</div>
+    ${renderMine("colacion")}
     ${fold(
       "A mano",
       `<label class="field">Qué<input id="colacion-nombre" autocomplete="off"></label>
