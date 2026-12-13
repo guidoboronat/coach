@@ -10,7 +10,6 @@ import {
   isEstimated,
   saveMyItem,
   blankPlate,
-  dayKind,
   combos,
   eslabon,
   eslabonList,
@@ -30,6 +29,7 @@ import {
   checkSet,
   checkWaist,
   estimatedMax,
+  mealsKind,
   mealTotals,
   nextTraining,
   pendingMakeup,
@@ -142,7 +142,8 @@ function goDay(iso) {
 
 function kindOf(iso = mealsIso()) {
   const log = state.meals[iso];
-  return dayKind(iso, data, Boolean(log?.asTraining));
+  const saved = (state.sessions || []).some((session) => session.date === iso && session.makeupFor && sessionCounts(session));
+  return mealsKind(iso, Boolean(log?.asTraining), saved);
 }
 
 function onClick(event) {
