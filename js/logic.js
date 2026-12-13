@@ -43,8 +43,7 @@ export function formatDay(iso) {
   return `${DAY_NAMES[weekday(iso)]} ${d} ${MONTHS[m - 1]}`;
 }
 
-export function routineIdFor(iso, planStart = PLAN_START, override) {
-  if (override && override[iso]) return override[iso];
+export function routineIdFor(iso, planStart = PLAN_START, _override) {
   const wd = weekday(iso);
   const slot = { 1: 0, 3: 1, 5: 2 }[wd];
   if (slot == null) return null;
@@ -57,6 +56,11 @@ export function routineIdFor(iso, planStart = PLAN_START, override) {
 export function routineFor(iso, planStart, override) {
   const id = routineIdFor(iso, planStart, override);
   return id ? { id, exercises: ROUTINES[id] } : null;
+}
+
+export function routineById(id) {
+  if (id !== "A" && id !== "B") return null;
+  return { id, exercises: ROUTINES[id] };
 }
 
 export function dayKind(iso, _data, asTraining = false) {
@@ -97,26 +101,92 @@ export function epley(kg, reps) {
   return kg * (1 + reps / 30);
 }
 
+function groupThousands(whole) {
+  return String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 export function fmtKg(n) {
-  if (!Number.isFinite(n)) return "";
-  const r = Math.round(n * 10) / 10;
-  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
+  return fmtNum(n);
 }
 
 export function fmtNum(n) {
   if (!Number.isFinite(n)) return "";
   const r = Math.round(n * 10) / 10;
-  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
+  const sign = r < 0 ? "-" : "";
+  const [whole, frac] = Math.abs(r).toFixed(1).split(".");
+  const grouped = groupThousands(whole);
+  return frac === "0" ? sign + grouped : sign + grouped + "," + frac;
 }
 
 export function fmtInt(n) {
+  if (!Number.isFinite(n)) return "";
   const r = Math.round(n);
-  if (Math.abs(r) >= 1000) {
-    const sign = r < 0 ? "-" : "";
-    const abs = Math.abs(r);
-    return sign + Math.floor(abs / 1000) + "." + String(abs % 1000).padStart(3, "0");
+  const sign = r < 0 ? "-" : "";
+  return sign + groupThousands(Math.abs(r));
+}
+
+function halfKg(kg) {
+  return Math.abs(kg * 2 - Math.round(kg * 2)) < 1e-6;
+}
+
+export function checkSet(ex, kg, reps) {
+  if (ex?.metric === "sec") {
+    if (!Number.isInteger(reps) || reps < 5 || reps > 600) return "Los segundos van de 5 a 600.";
+    return "";
   }
-  return String(r);
+  if (!Number.isFinite(kg) || kg < 0.5 || kg > 400 || !halfKg(kg)) return "El peso va de 0,5 a 400 kg, de a 0,5.";
+  if (!Number.isInteger(reps) || reps < 1 || reps > 100) return "Las repeticiones van de 1 a 100.";
+  return "";
+}
+
+export function checkRange(value, min, max, empty, message) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return empty;
+  const n = parseNum(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return { ok: false, message };
+  return { ok: true, n };
+}
+
+export function checkBody(value) {
+  return checkRange(value, 40, 200, { ok: false, message: "Anotá el peso en kilos." }, "El peso va de 40 a 200 kg.");
+}
+
+export function checkWaist(value) {
+  return checkRange(value, 50, 150, { ok: true, n: null }, "La cintura va de 50 a 150 cm.");
+}
+
+export function checkLibre(kcalRaw, pRaw) {
+  const kcal = checkRange(kcalRaw, 0, 3000, { ok: true, n: 0 }, "Las kcal van de 0 a 3.000.");
+  if (!kcal.ok) return kcal;
+  const p = checkRange(pRaw, 0, 300, { ok: true, n: 0 }, "La proteína va de 0 a 300 g.");
+  if (!p.ok) return p;
+  return { ok: true, kcal: kcal.n, p: p.n };
+}
+
+// Epley solo con series de 12 o menos. Se redondea a 0,5 kg. La plancha no tiene peso.
+export function estimatedMax(sets) {
+  let best = null;
+  for (const set of sets || []) {
+    const reps = Number(set?.reps);
+    const kg = Number(set?.kg);
+    if (!Number.isFinite(kg) || kg <= 0 || !Number.isFinite(reps) || reps <= 0 || reps > 12) continue;
+    const e = epley(kg, reps);
+    if (best == null || e > best) best = e;
+  }
+  if (best == null) return null;
+  return Math.round(best * 2) / 2;
+}
+
+export function qtyAsk(unit) {
+  const raw = String(unit || "unidad").trim().toLowerCase() || "unidad";
+  const feminine = /(a|as|ión|ciones|dad|tad|tud)$/i.test(raw);
+  let plural = raw;
+  if (!/(s|x)$/i.test(raw)) {
+    if (/z$/i.test(raw)) plural = raw.slice(0, -1) + "ces";
+    else if (/[aeiouáéíóú]$/i.test(raw)) plural = raw + "s";
+    else plural = raw + "es";
+  }
+  return `¿${feminine ? "cuántas" : "cuántos"} ${plural}?`;
 }
 
 export function parseNum(value) {
@@ -231,6 +301,8 @@ export function streakInfo(state, today) {
     done.add(session.date);
     if (session.makeupFor) done.add(session.makeupFor);
   }
+  const logged = (state.sessions || []).some(sessionCounts);
+  if (!logged) return { streak: 0, missedInARow: 0, days, done, empty: true };
   const due = days.filter((d) => d < today);
   if (days.includes(today) && done.has(today)) due.push(today);
   let streak = 0;
@@ -397,6 +469,8 @@ export function saveMyItem(items, draft, editingId) {
   if (!name) return { items: list, item: null };
   const kcal = parseNum(draft.kcal);
   const p = parseNum(draft.p);
+  if (String(draft.kcal ?? "").trim() && Number.isFinite(kcal) && kcal < 0) return { items: list, item: null, error: "Las kcal no pueden ser negativas." };
+  if (String(draft.p ?? "").trim() && Number.isFinite(p) && p < 0) return { items: list, item: null, error: "La proteína no puede ser negativa." };
   const fields = {
     name,
     unit: String(draft?.unit || "").trim() || "unidad",

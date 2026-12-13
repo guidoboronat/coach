@@ -1104,6 +1104,20 @@
       "kcal": 113,
       "protein_g": 5,
       "portion_label": "20 g"
+    },
+    {
+      "id": "cafe",
+      "name": "Café",
+      "kcal": 2,
+      "protein_g": 0,
+      "portion_label": "1 taza, negro"
+    },
+    {
+      "id": "leche",
+      "name": "Leche",
+      "kcal": 30,
+      "protein_g": 1.6,
+      "portion_label": "un chorrito, 50 ml"
     }
   ]
 }

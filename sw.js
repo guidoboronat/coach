@@ -1,8 +1,23 @@
-const CACHE = "entreno-12";
+const CACHE = "entreno-13";
+const SHELL = [
+  "/",
+  "/index.html",
+  "/styles.css",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/js/app.js",
+  "/js/logic.js",
+  "/js/storage.js",
+  "/js/plan.js",
+  "/js/illustrations.js",
+  "/data/comidas.json",
+];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
 });
 
 self.addEventListener("activate", (event) => {
