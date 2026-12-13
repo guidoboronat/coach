@@ -27,6 +27,7 @@ import {
   lastWork,
   mealTotals,
   nextTraining,
+  pendingMakeup,
   normalizeScale,
   scoopOf,
   parseNum,
@@ -48,7 +49,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: blankMine() };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: blankMine(), makeup: false, makeupLetter: null };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -64,7 +65,24 @@ function today() {
   return todayISO();
 }
 
+function activeMakeup(iso = today()) {
+  if (iso !== today()) return null;
+  const pending = pendingMakeup(state, iso);
+  const session = (state.sessions || []).find((row) => row.date === iso && row.makeupFor);
+  if (session?.makeupFor) {
+    const scheduled = routineIdFor(session.makeupFor, state.planStart || PLAN_START, state.routineOverride);
+    return { date: session.makeupFor, routine: session.routine || ui.makeupLetter || scheduled || pending?.routine };
+  }
+  if (ui.makeup && pending) return { date: pending.date, routine: ui.makeupLetter || pending.routine };
+  return null;
+}
+
 function currentRoutine(iso = today()) {
+  const make = activeMakeup(iso);
+  if (make?.routine) {
+    const override = { ...(state.routineOverride || {}), [make.date]: make.routine };
+    return routineFor(make.date, state.planStart || PLAN_START, override);
+  }
   return routineFor(iso, state.planStart || PLAN_START, state.routineOverride);
 }
 
@@ -140,6 +158,13 @@ function onClick(event) {
   }
   const name = action.dataset.action;
   if (name === "toggle-routine") toggleRoutine();
+  else if (name === "start-makeup") {
+    ui.makeup = true;
+    ui.makeupLetter = null;
+    ui.exercise = 0;
+    ui.note = "";
+    render(true);
+  }
   else if (name === "confirm-set") confirmSet();
   else if (name === "corregir") corregir(Number(action.dataset.index));
   else if (name === "goto") {
@@ -249,14 +274,22 @@ function nudge(button) {
 
 function toggleRoutine() {
   const iso = today();
+  const make = activeMakeup(iso);
   const current = currentRoutine(iso);
   if (!current) return;
   const next = current.id === "A" ? "B" : "A";
-  state.routineOverride[iso] = state.routineOverride[iso] === next ? undefined : next;
-  if (!state.routineOverride[iso]) delete state.routineOverride[iso];
-  else state.routineOverride[iso] = next;
-  const session = state.sessions.find((s) => s.date === iso);
-  if (session) session.routine = currentRoutine(iso).id;
+  if (make) {
+    const scheduled = routineIdFor(make.date, state.planStart || PLAN_START, state.routineOverride);
+    ui.makeupLetter = next === scheduled ? null : next;
+    const session = state.sessions.find((s) => s.date === iso);
+    if (session) session.routine = next;
+  } else {
+    state.routineOverride[iso] = state.routineOverride[iso] === next ? undefined : next;
+    if (!state.routineOverride[iso]) delete state.routineOverride[iso];
+    else state.routineOverride[iso] = next;
+    const session = state.sessions.find((s) => s.date === iso);
+    if (session) session.routine = currentRoutine(iso).id;
+  }
   ui.exercise = 0;
   save();
   render();
@@ -278,9 +311,11 @@ function confirmSet() {
     return;
   }
   ui.note = "";
+  const make = activeMakeup(iso);
   let session = state.sessions.find((s) => s.date === iso);
   if (!session) {
     session = { date: iso, routine: routine.id, exercises: {} };
+    if (make) session.makeupFor = make.date;
     upsertSession(state, session);
   }
   session.routine = routine.id;
@@ -637,7 +672,11 @@ function renderHoy() {
     const next = nextTraining(iso, state.planStart || PLAN_START, state.routineOverride);
     const info = streakInfo(state, iso);
     const warn = info.missedInARow >= 1 ? `<p class="banner">${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."} ${esc(PHRASES.neverTwo)}</p>` : "";
-    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p>El próximo: ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p></section>`;
+    const pending = pendingMakeup(state, iso);
+    const button = pending
+      ? `<button type="button" class="go" data-action="start-makeup">Hacer la rutina pendiente (${esc(pending.routine)})</button>`
+      : "";
+    return `${head}${warn}<section class="card"><h2>Hoy descansás</h2><p>El próximo: ${esc(formatDay(next.date))}, rutina ${esc(next.routine)}.</p>${button}</section>`;
   }
   const session = state.sessions.find((s) => s.date === iso);
   const started = sessionCounts(session);

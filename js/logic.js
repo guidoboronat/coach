@@ -66,6 +66,23 @@ export function dayKind(iso, _data, asTraining = false) {
   return "rest";
 }
 
+// El turno pendiente es el último día de entreno anterior a hoy, si no tiene sesión.
+// Solo mira esta semana y la anterior. Sábado y los días de entreno no entran.
+export function pendingMakeup(state, today) {
+  const wd = weekday(today);
+  if (wd === 6 || wd === 1 || wd === 3 || wd === 5) return null;
+  const planStart = state?.planStart || PLAN_START;
+  const earliest = addDays(weekStart(today), -7);
+  const floor = earliest > planStart ? earliest : planStart;
+  for (let cursor = addDays(today, -1); cursor >= floor; cursor = addDays(cursor, -1)) {
+    const routine = routineIdFor(cursor, planStart, state?.routineOverride);
+    if (!routine) continue;
+    const done = (state?.sessions || []).some((session) => sessionCounts(session) && (session.date === cursor || session.makeupFor === cursor));
+    return done ? null : { date: cursor, routine };
+  }
+  return null;
+}
+
 export function nextTraining(iso, planStart, override) {
   for (let i = 1; i <= 7; i++) {
     const d = addDays(iso, i);
@@ -209,7 +226,11 @@ export function plannedDays(fromISO, toISO) {
 export function streakInfo(state, today) {
   const start = state.planStart || PLAN_START;
   const days = plannedDays(start, today);
-  const done = new Set((state.sessions || []).filter(sessionCounts).map((s) => s.date));
+  const done = new Set();
+  for (const session of (state.sessions || []).filter(sessionCounts)) {
+    done.add(session.date);
+    if (session.makeupFor) done.add(session.makeupFor);
+  }
   const due = days.filter((d) => d < today);
   if (days.includes(today) && done.has(today)) due.push(today);
   let streak = 0;
@@ -525,7 +546,7 @@ export function weeklyMax(sessions, exerciseId) {
   for (const session of sessions || []) {
     const best = bestEpley(session.exercises?.[exerciseId]?.sets);
     if (!best) continue;
-    const week = weekStart(session.date);
+    const week = weekStart(session.makeupFor || session.date);
     const prev = buckets.get(week);
     if (!prev || best.kg > prev.kg || (best.kg === prev.kg && best.reps > prev.reps)) {
       buckets.set(week, { week, kg: best.kg, reps: best.reps, epley: best.e });
