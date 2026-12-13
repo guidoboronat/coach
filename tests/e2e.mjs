@@ -177,6 +177,18 @@ await page.reload();
 await page.locator("[data-tab=comidas]").click();
 await page.waitForSelector("text=Día libre");
 assert.equal(await page.locator("[data-meal=almuerzo]").count(), 0);
+await page.locator("[data-tab=hoy]").click();
+assert.equal(await page.locator("[data-action=start-makeup]").count(), 0);
+
+await page.clock.setFixedTime(new Date(2026, 11, 13, 10, 0, 0));
+await page.reload();
+const makeup = page.locator("[data-action=start-makeup]");
+await makeup.waitFor();
+assert.equal(await makeup.innerText(), "Hacer la rutina pendiente (A)");
+await makeup.click();
+await page.waitForSelector("[data-current-exercise]");
+assert.match(await page.locator("body").innerText(), /Rutina A/);
+assert.match(await page.locator("body").innerText(), /Última vez \(lun 7\/12\)/);
 
 await browser.close();
 console.log("e2e ok");

@@ -52,11 +52,13 @@ function normalizeSession(raw) {
       if (sets.length) exercises[id] = { sets };
     }
   }
-  return {
+  const session = {
     date,
     routine: raw.routine === "B" ? "B" : raw.routine === "A" ? "A" : raw.routine || null,
     exercises,
   };
+  if (typeof raw.makeupFor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.makeupFor)) session.makeupFor = raw.makeupFor;
+  return session;
 }
 
 function normalizeWeights(list) {

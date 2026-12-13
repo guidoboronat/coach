@@ -12,6 +12,7 @@ import {
   lentilConflict,
   mealTotals,
   plateTotals,
+  pendingMakeup,
   routineIdFor,
   streakInfo,
   baseLoad,
@@ -64,6 +65,29 @@ test("la carga arranca en la serie anterior y sube si cerró el rango", () => {
   assert.equal(baseLoad(EXERCISES["press-pecho"], hit, 2).kg, 42.5);
   assert.equal(baseLoad(EXERCISES.plancha, [{ reps: 30 }, { reps: 30 }], 1).reps, 30);
   assert.equal(baseLoad(EXERCISES.plancha, null, 0).reps, 30);
+});
+
+test("el domingo recupera el viernes A y el lunes sigue en B", () => {
+  const monday = routineIdFor("2026-12-14");
+  assert.equal(monday, "B");
+  const state = { planStart: "2026-12-07", routineOverride: {}, sessions: [] };
+  assert.deepEqual(pendingMakeup(state, "2026-12-13"), { date: "2026-12-11", routine: "A" });
+  assert.equal(pendingMakeup(state, "2026-12-12"), null);
+  assert.equal(pendingMakeup(state, "2026-12-14"), null);
+  state.sessions.push({
+    date: "2026-12-13",
+    routine: "A",
+    makeupFor: "2026-12-11",
+    exercises: { prensa: { sets: [{ kg: 40, reps: 10 }] } },
+  });
+  assert.equal(pendingMakeup(state, "2026-12-13"), null);
+  assert.equal(routineIdFor("2026-12-14", state.planStart, state.routineOverride), monday);
+  assert.equal(streakInfo(state, "2026-12-14").done.has("2026-12-11"), true);
+  const logged = { planStart: "2026-12-07", sessions: [{ date: "2026-12-11", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] };
+  assert.equal(pendingMakeup(logged, "2026-12-13"), null);
+  const old = migrate({ version: 1, sessions: [{ date: "2026-12-07", routine: "A", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] });
+  assert.equal(old.sessions[0].makeupFor, undefined);
+  assert.equal(old.sessions[0].exercises.prensa.sets[0].kg, 40);
 });
 
 test("racha y dos faltas seguidas", () => {
