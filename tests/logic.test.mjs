@@ -16,6 +16,7 @@ import {
   checkWaist,
   estimatedMax,
   fmtNum,
+  mealsKind,
   mealTotals,
   plateTotals,
   pendingMakeup,
@@ -90,6 +91,9 @@ test("el domingo recupera el viernes A y el lunes sigue en B", () => {
   assert.equal(pendingMakeup(state, "2026-12-13"), null);
   assert.equal(routineIdFor("2026-12-14", state.planStart, state.routineOverride), monday);
   assert.equal(streakInfo(state, "2026-12-14").done.has("2026-12-11"), true);
+  assert.equal(mealsKind("2026-12-13", false, true), "training");
+  assert.equal(mealsKind("2026-12-13", false, false), "rest");
+  assert.equal(mealsKind("2026-12-12", false, true), "free");
   const logged = { planStart: "2026-12-07", sessions: [{ date: "2026-12-11", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] };
   assert.equal(pendingMakeup(logged, "2026-12-13"), null);
   const old = migrate({ version: 1, sessions: [{ date: "2026-12-07", routine: "A", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] });

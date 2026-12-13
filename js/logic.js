@@ -70,6 +70,13 @@ export function dayKind(iso, _data, asTraining = false) {
   return "rest";
 }
 
+// Un descanso pasa a porciones de entreno solo si ese día tiene una recuperación guardada.
+export function mealsKind(iso, asTraining = false, hasSavedMakeup = false) {
+  const base = dayKind(iso, null, asTraining);
+  if (base === "rest" && hasSavedMakeup) return "training";
+  return base;
+}
+
 // El turno pendiente es el último día de entreno anterior a hoy, si no tiene sesión.
 // Solo mira esta semana y la anterior. Sábado y los días de entreno no entran.
 export function pendingMakeup(state, today) {
