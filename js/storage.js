@@ -68,7 +68,10 @@ function normalizeWeights(list) {
       const kg = num(row?.kg ?? row?.peso);
       const week = row?.week || row?.date || row?.fecha;
       if (kg == null || typeof week !== "string") return null;
-      return { week: week.slice(0, 10), kg, date: row.date || week.slice(0, 10) };
+      const out = { week: week.slice(0, 10), kg, date: row.date || week.slice(0, 10) };
+      const waist = num(row?.waist ?? row?.cintura);
+      if (waist != null) out.waist = waist;
+      return out;
     })
     .filter(Boolean);
 }

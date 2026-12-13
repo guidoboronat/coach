@@ -10,9 +10,16 @@ import {
   dayKind,
   epley,
   lentilConflict,
+  checkBody,
+  checkLibre,
+  checkSet,
+  checkWaist,
+  estimatedMax,
+  fmtNum,
   mealTotals,
   plateTotals,
   pendingMakeup,
+  qtyAsk,
   routineIdFor,
   streakInfo,
   baseLoad,
@@ -33,7 +40,7 @@ test("el ciclo A-B-A arranca el lunes 7 de diciembre de 2026", () => {
   assert.equal(routineIdFor("2026-12-16"), "A");
   assert.equal(routineIdFor("2026-12-18"), "B");
   assert.equal(routineIdFor("2026-12-08"), null);
-  assert.equal(routineIdFor("2026-12-07", "2026-12-07", { "2026-12-07": "B" }), "B");
+  assert.equal(routineIdFor("2026-12-07", "2026-12-07", { "2026-12-07": "B" }), "A");
 });
 
 test("Epley y la doble progresión", () => {
@@ -97,7 +104,31 @@ test("racha y dos faltas seguidas", () => {
   assert.equal(streakInfo(base, "2026-12-09").missedInARow, 0);
   const missed = streakInfo({ planStart: "2026-12-07", sessions: [] }, "2026-12-11");
   assert.equal(missed.streak, 0);
-  assert.equal(missed.missedInARow, 2);
+  assert.equal(missed.missedInARow, 0);
+  assert.equal(missed.empty, true);
+});
+
+test("validación, plural y máximo estimado", () => {
+  assert.equal(checkSet({ metric: "reps" }, 0, 10), "El peso va de 0,5 a 400 kg, de a 0,5.");
+  assert.equal(checkSet({ metric: "reps" }, 40.3, 10), "El peso va de 0,5 a 400 kg, de a 0,5.");
+  assert.equal(checkSet({ metric: "reps" }, 99999, 500), "El peso va de 0,5 a 400 kg, de a 0,5.");
+  assert.equal(checkSet({ metric: "reps" }, 40.5, 10.5), "Las repeticiones van de 1 a 100.");
+  assert.equal(checkSet({ metric: "reps" }, 40, 10), "");
+  assert.equal(checkSet({ metric: "sec" }, null, 4), "Los segundos van de 5 a 600.");
+  assert.equal(checkSet({ metric: "sec" }, null, 30), "");
+  assert.equal(checkLibre("-20", "10").ok, false);
+  assert.deepEqual(checkLibre("120", ""), { ok: true, kcal: 120, p: 0 });
+  assert.equal(checkBody("860").ok, false);
+  assert.equal(checkBody("86,5").n, 86.5);
+  assert.equal(checkWaist("").n, null);
+  assert.equal(checkWaist("49").ok, false);
+  assert.equal(checkWaist("80").n, 80);
+  assert.equal(qtyAsk("taza"), "¿cuántas tazas?");
+  assert.equal(qtyAsk("unidad"), "¿cuántas unidades?");
+  assert.equal(estimatedMax([{ kg: 40, reps: 10 }, { kg: 100, reps: 13 }]), 53.5);
+  assert.equal(estimatedMax([{ reps: 45 }]), null);
+  assert.equal(fmtNum(100000.349), "100.000,3");
+  assert.equal(routineIdFor("2026-12-14", "2026-12-07", { "2026-12-14": "A" }), "B");
 });
 
 test("comidas v5: carne 130 a 150 g, scoop y piso de proteína", () => {

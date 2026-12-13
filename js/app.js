@@ -25,16 +25,22 @@ import {
   baseLoad,
   formatDay,
   lastWork,
+  checkBody,
+  checkLibre,
+  checkSet,
+  checkWaist,
+  estimatedMax,
   mealTotals,
   nextTraining,
   pendingMakeup,
+  qtyAsk,
+  routineById,
   normalizeScale,
   scoopOf,
   parseNum,
   plannedDays,
   prescription,
   progressionRank,
-  routineFor,
   routineIdFor,
   sessionCounts,
   streakInfo,
@@ -49,7 +55,7 @@ import { EXERCISES, LOADING, PHRASES, PLAN_START, RULES } from "./plan.js";
 import { ensureMeals, loadState, saveState, upsertSession } from "./storage.js";
 
 const app = document.getElementById("app");
-const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: blankMine(), makeup: false, makeupLetter: null };
+const ui = { tab: "hoy", exercise: 0, restUntil: 0, prog: null, note: "", draft: blankPlate(), viewDate: null, adjust: null, mine: blankMine(), makeup: false, makeupLetter: null, makeupDismissed: false, letter: null, letterDate: null, editSet: null };
 let state = loadState();
 let data = null;
 let restGone = true;
@@ -78,12 +84,18 @@ function activeMakeup(iso = today()) {
 }
 
 function currentRoutine(iso = today()) {
-  const make = activeMakeup(iso);
-  if (make?.routine) {
-    const override = { ...(state.routineOverride || {}), [make.date]: make.routine };
-    return routineFor(make.date, state.planStart || PLAN_START, override);
+  const planStart = state.planStart || PLAN_START;
+  const make = iso === today() && !ui.makeupDismissed ? activeMakeup(iso) : null;
+  const scheduled = make ? routineIdFor(make.date, planStart) : routineIdFor(iso, planStart);
+  if (!scheduled) return null;
+  let letter = scheduled;
+  if (iso === today() && ui.letterDate === iso && (ui.letter === "A" || ui.letter === "B")) letter = ui.letter;
+  else if (make?.routine === "A" || make?.routine === "B") letter = make.routine;
+  else {
+    const session = (state.sessions || []).find((row) => row.date === iso);
+    if (session?.routine === "A" || session?.routine === "B") letter = session.routine;
   }
-  return routineFor(iso, state.planStart || PLAN_START, state.routineOverride);
+  return routineById(letter);
 }
 
 // Día que se ve y se edita en Comidas: hoy, o uno anterior si Guido navegó hacia atrás.
@@ -160,7 +172,21 @@ function onClick(event) {
   if (name === "toggle-routine") toggleRoutine();
   else if (name === "start-makeup") {
     ui.makeup = true;
+    ui.makeupDismissed = false;
     ui.makeupLetter = null;
+    ui.letter = null;
+    ui.letterDate = null;
+    ui.editSet = null;
+    ui.exercise = 0;
+    ui.note = "";
+    render(true);
+  } else if (name === "leave-makeup") {
+    ui.makeup = false;
+    ui.makeupDismissed = true;
+    ui.makeupLetter = null;
+    ui.letter = null;
+    ui.letterDate = null;
+    ui.editSet = null;
     ui.exercise = 0;
     ui.note = "";
     render(true);
@@ -169,6 +195,7 @@ function onClick(event) {
   else if (name === "corregir") corregir(Number(action.dataset.index));
   else if (name === "goto") {
     ui.exercise = Number(action.dataset.index);
+    ui.editSet = null;
     render();
   } else if (name === "skip-rest") {
     ui.restUntil = 0;
@@ -274,23 +301,16 @@ function nudge(button) {
 
 function toggleRoutine() {
   const iso = today();
-  const make = activeMakeup(iso);
   const current = currentRoutine(iso);
   if (!current) return;
   const next = current.id === "A" ? "B" : "A";
-  if (make) {
-    const scheduled = routineIdFor(make.date, state.planStart || PLAN_START, state.routineOverride);
-    ui.makeupLetter = next === scheduled ? null : next;
-    const session = state.sessions.find((s) => s.date === iso);
-    if (session) session.routine = next;
-  } else {
-    state.routineOverride[iso] = state.routineOverride[iso] === next ? undefined : next;
-    if (!state.routineOverride[iso]) delete state.routineOverride[iso];
-    else state.routineOverride[iso] = next;
-    const session = state.sessions.find((s) => s.date === iso);
-    if (session) session.routine = currentRoutine(iso).id;
-  }
+  ui.letterDate = iso;
+  ui.letter = next;
+  ui.makeupLetter = next;
+  const session = state.sessions.find((s) => s.date === iso);
+  if (session) session.routine = next;
   ui.exercise = 0;
+  ui.editSet = null;
   save();
   render();
 }
@@ -305,13 +325,14 @@ function confirmSet() {
   const reps = parseNum(box.querySelector("[data-field=reps]").value);
   const kgInput = box.querySelector("[data-field=kg]");
   const kg = kgInput ? parseNum(kgInput.value) : null;
-  if (!Number.isFinite(reps) || reps <= 0 || (ex.metric !== "sec" && (!Number.isFinite(kg) || kg < 0))) {
-    ui.note = ex.metric === "sec" ? "Anotá los segundos." : "Anotá peso y repeticiones.";
+  const problem = checkSet(ex, kg, reps);
+  if (problem) {
+    ui.note = problem;
     render();
     return;
   }
   ui.note = "";
-  const make = activeMakeup(iso);
+  const make = !ui.makeupDismissed ? activeMakeup(iso) : null;
   let session = state.sessions.find((s) => s.date === iso);
   if (!session) {
     session = { date: iso, routine: routine.id, exercises: {} };
@@ -322,6 +343,13 @@ function confirmSet() {
   if (!session.exercises[ex.id]) session.exercises[ex.id] = { sets: [] };
   const sets = session.exercises[ex.id].sets;
   const entry = ex.metric === "sec" ? { reps } : { kg, reps };
+  if (Number.isInteger(ui.editSet) && sets[ui.editSet]) {
+    sets[ui.editSet] = entry;
+    ui.editSet = null;
+    save();
+    render();
+    return;
+  }
   if (sets.length < ex.sets) sets.push(entry);
   const next = firstGap(session, routine);
   const finishedAll = next == null;
@@ -344,14 +372,8 @@ function firstGap(session, routine) {
 }
 
 function corregir(index) {
-  const iso = today();
-  const routine = currentRoutine(iso);
-  const ex = routine?.exercises[ui.exercise];
-  const session = state.sessions.find((s) => s.date === iso);
-  const sets = session?.exercises?.[ex?.id]?.sets;
-  if (!sets) return;
-  sets.splice(index);
-  save();
+  ui.editSet = index;
+  ui.note = "";
   render();
 }
 
@@ -427,14 +449,18 @@ function addLibreColacion() {
     render(false);
     return;
   }
+  const got = checkLibre(document.getElementById("colacion-kcal")?.value, document.getElementById("colacion-p")?.value);
+  if (!got.ok) {
+    ui.note = got.message;
+    render(false);
+    return;
+  }
   const day = ensureMeals(state, mealsIso());
-  const kcal = parseNum(document.getElementById("colacion-kcal")?.value);
-  const p = parseNum(document.getElementById("colacion-p")?.value);
   day.colaciones.push({
     kind: "libre",
     name,
-    kcal: Number.isFinite(kcal) ? kcal : 0,
-    p: Number.isFinite(p) ? p : 0,
+    kcal: got.kcal,
+    p: got.p,
     scale: 1,
   });
   ui.note = "";
@@ -459,9 +485,9 @@ function saveMine() {
   }
   const editingId = ui.mine.editingId;
   if (!editingId) draft.id = newItemId();
-  const { items, item } = saveMyItem(state.myItems, draft, editingId);
+  const { items, item, error } = saveMyItem(state.myItems, draft, editingId);
   if (!item) {
-    ui.mine.error = "No encontré ese ítem.";
+    ui.mine.error = error || "No encontré ese ítem.";
     render(false);
     return;
   }
@@ -596,16 +622,22 @@ function toggleTennis() {
 }
 
 function saveWeight() {
-  const input = document.getElementById("weight-input");
-  const kg = parseNum(input?.value);
-  if (!Number.isFinite(kg) || kg <= 0) {
-    ui.note = "Anotá el peso en kilos.";
+  const body = checkBody(document.getElementById("weight-input")?.value);
+  const waist = checkWaist(document.getElementById("waist-input")?.value);
+  if (!body.ok) {
+    ui.note = body.message;
     render();
     return;
   }
-  ui.note = "";
+  ui.note = waist.ok ? "" : waist.message;
+  ui.waistDraft = waist.ok ? null : document.getElementById("waist-input")?.value ?? "";
   const week = weekStart(today());
-  const row = { week, kg, date: today() };
+  const row = { week, kg: body.n, date: today() };
+  if (waist.ok && waist.n != null) row.waist = waist.n;
+  else if (!waist.ok) {
+    const prev = state.weights.find((item) => item.week === week);
+    if (prev?.waist != null) row.waist = prev.waist;
+  }
   const idx = state.weights.findIndex((w) => w.week === week);
   if (idx >= 0) state.weights[idx] = row;
   else state.weights.push(row);
@@ -638,9 +670,16 @@ async function importFile(file) {
 }
 
 function render(resetScroll = false) {
-  const y = resetScroll ? 0 : app.scrollTop;
+  const scroller = app.querySelector(".comidas-body") || app;
+  const y = resetScroll ? 0 : scroller.scrollTop;
+  const open = [...app.querySelectorAll("details[open]")].map((node) => node.querySelector("summary")?.textContent || "");
+  const focusId = document.activeElement?.id || "";
+  const selection = document.activeElement && "selectionStart" in document.activeElement
+    ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
+    : null;
   const tab = ui.tab;
   app.classList.toggle("is-past", tab === "comidas" && Boolean(ui.viewDate));
+  app.classList.toggle("is-meals", tab === "comidas");
   document.querySelectorAll("[data-tab]").forEach((button) => {
     button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false");
   });
@@ -649,7 +688,20 @@ function render(resetScroll = false) {
   else if (tab === "progreso") app.innerHTML = renderProgreso();
   else if (tab === "constancia") app.innerHTML = renderConstancia();
   else app.innerHTML = renderPlan();
-  app.scrollTop = y;
+  for (const node of app.querySelectorAll("details")) {
+    const label = node.querySelector("summary")?.textContent || "";
+    if (open.includes(label)) node.open = true;
+  }
+  if (focusId) {
+    const field = document.getElementById(focusId);
+    if (field) {
+      field.focus();
+      if (selection && field.setSelectionRange) {
+        try { field.setSelectionRange(selection[0], selection[1]); } catch { /* input type */ }
+      }
+    }
+  }
+  (app.querySelector(".comidas-body") || app).scrollTop = y;
 }
 
 function restBar() {
@@ -669,9 +721,9 @@ function renderHoy() {
   const routine = currentRoutine(iso);
   const head = `<div class="head"><h1>${esc(formatDay(iso))}</h1></div>${weekStrip(iso, 1)}`;
   if (!routine) {
-    const next = nextTraining(iso, state.planStart || PLAN_START, state.routineOverride);
+    const next = nextTraining(iso, state.planStart || PLAN_START);
     const info = streakInfo(state, iso);
-    const warn = info.missedInARow >= 1 ? `<p class="banner">${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."} ${esc(PHRASES.neverTwo)}</p>` : "";
+    const warn = !info.empty && info.missedInARow >= 1 ? `<p class="banner">${info.missedInARow >= 2 ? "Van dos seguidos." : "Faltaste uno."} ${esc(PHRASES.neverTwo)}</p>` : "";
     const pending = pendingMakeup(state, iso);
     const button = pending
       ? `<button type="button" class="go" data-action="start-makeup">Hacer la rutina pendiente (${esc(pending.routine)})</button>`
@@ -693,16 +745,19 @@ function renderHoy() {
     .join("");
   const doneRows = sets
     .map((set, index) => {
-      const label = ex.metric === "sec" ? `${set.reps} s` : `${fmtKg(set.kg)} kg × ${set.reps}`;
+      const label = ex.metric === "sec" ? `${fmtNum(set.reps)} s` : `${fmtKg(set.kg)} kg × ${fmtNum(set.reps)}`;
       return `<div class="done-set"><span>Serie ${index + 1} · ${label}</span><button type="button" class="text-btn" data-action="corregir" data-index="${index}">Corregir</button></div>`;
     })
     .join("");
-  const editorIndex = sets.length;
-  const showEditor = editorIndex < ex.sets;
+  const editing = Number.isInteger(ui.editSet) && sets[ui.editSet];
+  const editorIndex = editing ? ui.editSet : sets.length;
+  const showEditor = Boolean(editing) || editorIndex < ex.sets;
   const work = lastWork(state.sessions, ex.id, iso);
-  const load = baseLoad(ex, work?.sets, editorIndex);
+  const load = editing
+    ? { kg: sets[ui.editSet].kg, reps: sets[ui.editSet].reps, bumped: false, addKg: 0 }
+    : baseLoad(ex, work?.sets, editorIndex);
   const kgValue = load.kg != null ? fmtKg(load.kg) : "";
-  const repsValue = load.reps != null ? String(load.reps) : "";
+  const repsValue = load.reps != null ? fmtNum(load.reps) : "";
   const weightPad = ex.metric === "sec"
     ? ""
     : `<label class="pad${load.bumped ? " is-bump" : ""}"><span${load.bumped ? " data-suggestion" : ""}>Peso${load.bumped ? ` · +${fmtKg(load.addKg)} kg` : ""}</span><div class="pad-row wide">
@@ -732,10 +787,16 @@ function renderHoy() {
   const warm = ui.exercise === 0 && !started ? `<p class="small">Calor: 10 min de bici.</p>` : "";
   const how = fold("Cómo se hace", `<ul class="cues">${ex.cues.map((cue) => `<li>${esc(cue)}</li>`).join("")}</ul>`);
   const lastLine = work ? `<p class="last">${esc(lastSummary(ex, work))}</p>` : `<p class="last">Primera vez.</p>`;
+  const leave = activeMakeup(iso) && !ui.makeupDismissed
+    ? `<button type="button" class="text-btn" data-action="leave-makeup">Hoy no, volver</button>`
+    : "";
+  const rules = `<p class="rule-line">${esc(PHRASES.neverTwo)} Si cerrás el rango, subís el peso. Si no se mueve en 3 sesiones, bajá 10%.</p>`;
   return `${restBar()}${head}
     <div class="row"><strong>Rutina ${esc(routine.id)}</strong>
       <button type="button" class="text-btn" data-action="toggle-routine">Cambiar a ${routine.id === "A" ? "B" : "A"}</button>
     </div>
+    ${leave}
+    ${rules}
     <div class="dots">${dots}</div>
     ${finished}
     <section class="card" data-current-exercise="${esc(ex.id)}" data-sets="${ex.sets}" data-metric="${ex.metric || "reps"}" data-rep-max="${ex.repMax}">
@@ -820,7 +881,7 @@ function weekStrip(anchor, weeks) {
     for (let i = 0; i < 6; i++) {
       const iso = addDays(monday, w * 7 + i);
       const wd = weekday(iso);
-      const routine = wd === 6 ? null : routineIdFor(iso, start, state.routineOverride);
+      const routine = wd === 6 ? null : routineIdFor(iso, start);
       const mark = wd === 6 ? "libre" : routine || "";
       const cls = ["slot", wd === 6 ? "is-free" : routine ? `is-${routine}` : "is-off", iso === anchor ? "is-today" : ""]
         .filter(Boolean)
@@ -894,7 +955,6 @@ function renderHoyCard(day, iso) {
       ${toggleRow("tennis-check", "tennis", day.asTraining, "Tenis o pádel", "")}
     </div>
     ${fold("Marca del scoop", marca)}
-    ${fold("Por qué", `<p>${esc(creatina.when)}</p><p>${esc(creatina.blood_test_note)}</p>`)}
   </section>`;
 }
 
@@ -917,31 +977,22 @@ function renderComidas() {
   const iso = mealsIso();
   const kind = kindOf(iso);
   const day = state.meals[iso] ? ensureMeals(state, iso) : blankMeals();
-  if (kind === "free") return renderFreeDay(day);
+  if (kind === "free") return `<div class="comidas-frame"><div class="comidas-body">${renderFreeDay(day)}</div></div>`;
   const totals = mealTotals(day, data, kind, state.scoopBrand);
   const target = targetsFor(kind, data);
   const label = kind === "training" ? "Porciones de entreno" : "Porciones de descanso";
-  const trainKcal = data.targets.kcal_training;
-  const restKcal = data.targets.kcal_rest;
-  const floor = data.targets.protein_floor_g;
-  return `${dayNav(iso)}
+  return `<div class="comidas-frame">
+    <p class="totals-bar">Prot <span id="total-protein">${fmtNum(totals.p)} / ${target.protein} g</span> · <span id="total-kcal">${fmtInt(totals.kcal)} / ${fmtInt(target.kcal)}</span></p>
+    <div class="comidas-body">
+    ${dayNav(iso)}
     ${renderHoyCard(day, iso)}
-    <section class="score">
-      <p class="small">${esc(label)} · ${totals.eaten} de ${target.meals}</p>
-      <div class="rings">
-        ${ring(totals.p, target.protein, "total-protein", `${fmtNum(totals.p)} / ${target.protein} g`)}
-        ${ring(totals.kcal, target.kcal, "total-kcal", `${fmtInt(totals.kcal)} / ${fmtInt(target.kcal)}`)}
-      </div>
-      <p class="legend">${fmtInt(trainKcal)} entreno · ${fmtInt(restKcal)} descanso · ~${target.protein} g · piso ${floor}</p>
-    </section>
-    <p class="totals-bar">Prot ${fmtNum(totals.p)}/${target.protein} g · ${fmtInt(totals.kcal)}/${fmtInt(target.kcal)} kcal</p>
+    <p class="small">${esc(label)}</p>
     ${renderBuilder(kind, day)}
     ${renderLoggedPlates(day, kind)}
     ${renderComboMeal("desayuno", "Desayuno", day)}
     ${renderComboMeal("merienda", "Merienda", day)}
     ${renderColaciones(day)}
-    ${fold("Por qué", `<p>${esc(visibleCopy(data.targets.note))}</p>`)}
-    ${renderReference()}`;
+    </div></div>`;
 }
 
 function adjustControl(target, totals) {
@@ -973,23 +1024,16 @@ function renderBuilder(kind, day) {
           return optionChip(group.id, option, draft[group.id] === option.id, portion);
         })
         .join("");
-      const extra =
-        group.id === "verdura"
-          ? fold("Por qué", `<p>${esc(group.options[0].note)}</p>`)
-          : "";
+      const extra = "";
       const adjust = group.id === "proteina" && draft.proteina ? adjustControl("draft", live) : "";
       return `<h3 class="small">${esc(group.label)}</h3><div class="chips">${chips}</div>${adjust}${extra}`;
     })
     .join("");
   const lentilOn = draft.carbohidrato === "lentejas";
-  const cookLine = lentilOn
-    ? `<p class="cook-line" data-recipe="lentejas">Herví 20 a 25 minutos.</p>${fold("Cómo se hace", `<p>${esc(lentil.cooking)}</p>`)}`
-    : "";
-  const halfNote = live.half
-    ? `<p class="banner">Media porción de proteína.</p>${fold("Por qué", `<p>${esc(lentil.protein_rule.note)}</p>`)}`
-    : "";
+  const cookLine = lentilOn ? `<p class="cook-line" data-recipe="lentejas">Herví 20 a 25 minutos.</p>` : "";
+  const halfNote = live.half ? `<p class="banner">Media porción de proteína.</p>` : "";
   const bothNote = blocked
-    ? `<p class="banner" id="lentil-warn">${esc(data.rules.lentejas_not_both_meals)}</p>${fold("Por qué", `<p>${esc(lentil.protein_rule.not_both_meals_note)}</p>`)}`
+    ? `<p class="banner" id="lentil-warn">${esc(data.rules.lentejas_not_both_meals)}</p>`
     : "";
   return `<section class="card">
     <h2>Plato</h2>
@@ -1049,7 +1093,7 @@ function qtyPanel(item) {
       </div>
       <button type="button" class="go" data-action="mine-qty" data-qty="${ui.mine.qty}">Anotar ${ui.mine.qty}</button></div>`;
   }
-  return `<div class="qty-panel"><p class="small"><b>${esc(item.name)}</b> · ¿cuántas ${esc(item.unit)}?</p>
+  return `<div class="qty-panel"><p class="small"><b>${esc(item.name)}</b> · ${esc(qtyAsk(item.unit))}</p>
     <div class="qty-row" role="group" aria-label="Cantidad">${buttons}<button type="button" class="qty-btn" data-action="mine-more">Más</button></div></div>`;
 }
 
@@ -1175,7 +1219,7 @@ function renderFreeDay(day) {
   return `${dayNav(iso)}
     ${weekStrip(iso, 1)}
     <p class="lead">Día libre. No pesás ni contás.</p>
-    ${fold("Por qué", `<p>${esc(free.keep_one_protein_meal)}</p><p>${esc(free.next_day)}</p><p>${esc(free.creatine)}</p>`)}
+    <p class="small">${esc(free.keep_one_protein_meal)}</p>
     ${renderHoyCard(saved, iso)}
     ${renderComboMeal("desayuno", "Desayuno, si querés", saved)}
     ${renderReference()}`;
@@ -1227,6 +1271,13 @@ function lineChart(values) {
   return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img"><polyline fill="none" stroke="currentColor" stroke-width="2.5" points="${pts.join(" ")}"/></svg>`;
 }
 
+function latestSets(sessions, exerciseId) {
+  const rows = (sessions || [])
+    .filter((session) => session.exercises?.[exerciseId]?.sets?.length)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  return rows[0]?.exercises?.[exerciseId]?.sets || [];
+}
+
 function renderProgreso() {
   const week = weekStart(today());
   const saved = state.weights.find((row) => row.week === week);
@@ -1246,7 +1297,9 @@ function renderProgreso() {
     ? rank
         .map((row) => {
           const change = row.delta == null ? "falta otra sesión" : `${row.delta >= 0 ? "+" : "−"}${fmtKg(Math.abs(row.delta))} kg de 1RM`;
-          return `<button type="button" class="combo" data-action="prog" data-id="${esc(row.id)}" aria-pressed="${(ui.prog || rank[0].id) === row.id}"><b>${esc(row.name)}</b><span>${esc(change)} · ahora ${fmtKg(row.last)}</span></button>`;
+          const max = estimatedMax(latestSets(state.sessions, row.id));
+          const maxLine = row.id === "plancha" || max == null ? "" : ` · Máx. estimado: ${fmtKg(max)} kg`;
+          return `<button type="button" class="combo" data-action="prog" data-id="${esc(row.id)}" aria-pressed="${(ui.prog || rank[0].id) === row.id}"><b>${esc(row.name)}</b><span>${esc(change)}${maxLine}</span></button>`;
         })
         .join("")
     : `<p class="muted">Todavía no hay sesiones. Cuando anotes la primera, el ranking aparece acá.</p>`;
@@ -1272,6 +1325,7 @@ function renderProgreso() {
       <p class="small">${esc(delta)}</p>
       <div class="row weigh">
         <input id="weight-input" class="grow" inputmode="decimal" value="${saved ? esc(fmtKg(saved.kg)) : ""}" placeholder="kg" autocomplete="off" aria-label="Peso en kilos">
+        <input id="waist-input" class="grow" inputmode="decimal" value="${ui.waistDraft != null ? esc(ui.waistDraft) : saved?.waist != null ? esc(fmtNum(saved.waist)) : ""}" placeholder="cintura cm" autocomplete="off" aria-label="Cintura en centímetros">
         <button type="button" class="go" data-action="save-weight">Anotar</button>
       </div>
       ${lineChart(trend.rows.map((row) => row.kg))}
@@ -1300,7 +1354,7 @@ function renderConstancia() {
   const nodes = recent
     .map((day, index) => {
       const done = info.done.has(day);
-      const miss = day < iso && !done;
+      const miss = !info.empty && day < iso && !done;
       const cls = done ? "hit" : miss ? "miss" : day === iso ? "today" : "wait";
       const link =
         index === 0
@@ -1309,16 +1363,19 @@ function renderConstancia() {
       return `${link}<div class="node ${cls}"><span>${letters[weekday(day)] || ""}</span></div>`;
     })
     .join("");
-  const warn =
-    info.missedInARow >= 2
+  const noun = info.streak === 1 ? "seguida" : "seguidas";
+  const warn = info.empty
+    ? "Con una sesión arranca."
+    : info.missedInARow >= 2
       ? "Van dos seguidos. Hoy no se falta."
       : info.missedInARow === 1
         ? "Faltaste uno. El próximo no."
         : info.streak
           ? "Seguís en ritmo."
           : "Con una sesión arranca.";
+  const count = info.empty ? "" : `<b>${info.streak}</b> ${noun}. `;
   return `<div class="head"><h1>Constancia</h1></div>
-    <p class="streak-count"><b>${info.streak}</b> seguidas. ${esc(warn)}</p>
+    <p class="streak-count">${count}${esc(warn)}</p>
     <div class="chain${info.missedInARow >= 2 ? " broke" : ""}" role="img" aria-label="${info.streak} sesiones seguidas">${nodes}</div>
     <p class="rule-line">${esc(PHRASES.neverTwo)}</p>
     ${fold("Por qué", `<p>${esc(PHRASES.ritual)}</p><p>${esc(PHRASES.minimum)}</p>`)}`;
