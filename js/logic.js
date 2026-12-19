@@ -77,19 +77,21 @@ export function mealsKind(iso, asTraining = false, hasSavedMakeup = false) {
   return base;
 }
 
-// El turno pendiente es el último día de entreno anterior a hoy, si no tiene sesión.
-// Solo mira esta semana y la anterior. Sábado y los días de entreno no entran.
+// El turno pendiente es el día de entreno más reciente, anterior a hoy, que todavía no está anotado.
+// Martes y jueves miran hasta el viernes anterior. Sábado y domingo miran esta semana.
+// Los días de entreno no ofrecen recuperación. El sábado sí.
 export function pendingMakeup(state, today) {
   const wd = weekday(today);
-  if (wd === 6 || wd === 1 || wd === 3 || wd === 5) return null;
+  if (wd === 1 || wd === 3 || wd === 5) return null;
   const planStart = state?.planStart || PLAN_START;
-  const earliest = addDays(weekStart(today), -7);
-  const floor = earliest > planStart ? earliest : planStart;
+  const monday = weekStart(today);
+  const floorDate = wd === 0 || wd === 6 ? monday : addDays(monday, -3);
+  const floor = floorDate > planStart ? floorDate : planStart;
   for (let cursor = addDays(today, -1); cursor >= floor; cursor = addDays(cursor, -1)) {
-    const routine = routineIdFor(cursor, planStart, state?.routineOverride);
+    const routine = routineIdFor(cursor, planStart);
     if (!routine) continue;
     const done = (state?.sessions || []).some((session) => sessionCounts(session) && (session.date === cursor || session.makeupFor === cursor));
-    return done ? null : { date: cursor, routine };
+    if (!done) return { date: cursor, routine };
   }
   return null;
 }

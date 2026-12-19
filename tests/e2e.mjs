@@ -178,7 +178,7 @@ await page.locator("[data-tab=comidas]").click();
 await page.waitForSelector("text=Día libre");
 assert.equal(await page.locator("[data-meal=almuerzo]").count(), 0);
 await page.locator("[data-tab=hoy]").click();
-assert.equal(await page.locator("[data-action=start-makeup]").count(), 0);
+assert.equal(await page.locator("[data-action=start-makeup]").innerText(), "Hacer la rutina pendiente (A)");
 
 await page.clock.setFixedTime(new Date(2026, 11, 13, 10, 0, 0));
 await page.reload();
