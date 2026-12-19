@@ -746,7 +746,7 @@ function renderHoy() {
     .join("");
   const doneRows = sets
     .map((set, index) => {
-      const label = ex.metric === "sec" ? `${fmtNum(set.reps)} s` : `${fmtKg(set.kg)} kg × ${fmtNum(set.reps)}`;
+      const label = ex.metric === "sec" ? `${fmtNum(set.reps)} s` : `${fmtKg(set.kg)} ${kgUnit(ex)} × ${fmtNum(set.reps)}`;
       return `<div class="done-set"><span>Serie ${index + 1} · ${label}</span><button type="button" class="text-btn" data-action="corregir" data-index="${index}">Corregir</button></div>`;
     })
     .join("");
@@ -761,7 +761,7 @@ function renderHoy() {
   const repsValue = load.reps != null ? fmtNum(load.reps) : "";
   const weightPad = ex.metric === "sec"
     ? ""
-    : `<label class="pad${load.bumped ? " is-bump" : ""}"><span${load.bumped ? " data-suggestion" : ""}>Peso${load.bumped ? ` · +${fmtKg(load.addKg)} kg` : ""}</span><div class="pad-row wide">
+    : `<label class="pad${load.bumped ? " is-bump" : ""}"><span${load.bumped ? " data-suggestion" : ""}>${ex.dumbbell ? "Peso (kg c/u)" : "Peso"}${load.bumped ? ` · +${fmtKg(load.addKg)} ${kgUnit(ex)}` : ""}</span><div class="pad-row wide">
         <button type="button" class="step" data-step="kg" data-delta="-5" aria-label="Bajar 5 kilos">−5</button>
         <button type="button" class="step" data-step="kg" data-delta="-2.5" aria-label="Bajar 2,5 kilos">−2,5</button>
         <input data-field="kg" inputmode="decimal" enterkeyhint="done" value="${esc(kgValue)}" autocomplete="off">
@@ -819,13 +819,18 @@ function shortWhen(iso) {
   return `${SHORT_DAYS[weekday(iso)]} ${day}/${month}`;
 }
 
+function kgUnit(ex) {
+  return ex?.dumbbell ? "kg c/u" : "kg";
+}
+
 function lastSummary(ex, work) {
   const when = shortWhen(work.date);
   const sets = work.sets;
+  const unit = kgUnit(ex);
   if (ex.metric === "sec") return `Última vez (${when}): ${sets.map((set) => set.reps).join("/")} s`;
   const same = sets.every((set) => set.kg === sets[0].kg);
-  if (same) return `Última vez (${when}): ${fmtKg(sets[0].kg)} kg · ${sets.map((set) => set.reps).join("/")}`;
-  return `Última vez (${when}): ${sets.map((set) => `${fmtKg(set.kg)}×${set.reps}`).join(" · ")}`;
+  if (same) return `Última vez (${when}): ${fmtKg(sets[0].kg)} ${unit} · ${sets.map((set) => set.reps).join("/")}`;
+  return `Última vez (${when}): ${sets.map((set) => `${fmtKg(set.kg)} ${unit}×${set.reps}`).join(" · ")}`;
 }
 
 function visibleCopy(text) {
@@ -1297,9 +1302,10 @@ function renderProgreso() {
   const rankHtml = rank.length
     ? rank
         .map((row) => {
-          const change = row.delta == null ? "falta otra sesión" : `${row.delta >= 0 ? "+" : "−"}${fmtKg(Math.abs(row.delta))} kg de 1RM`;
+          const unit = kgUnit(EXERCISES[row.id]);
+          const change = row.delta == null ? "falta otra sesión" : `${row.delta >= 0 ? "+" : "−"}${fmtKg(Math.abs(row.delta))} ${unit} de 1RM`;
           const max = estimatedMax(latestSets(state.sessions, row.id));
-          const maxLine = row.id === "plancha" || max == null ? "" : ` · Máx. estimado: ${fmtKg(max)} kg`;
+          const maxLine = row.id === "plancha" || max == null ? "" : ` · Máx. estimado: ${fmtKg(max)} ${unit}`;
           return `<button type="button" class="combo" data-action="prog" data-id="${esc(row.id)}" aria-pressed="${(ui.prog || rank[0].id) === row.id}"><b>${esc(row.name)}</b><span>${esc(change)}${maxLine}</span></button>`;
         })
         .join("")
@@ -1314,11 +1320,12 @@ function renderProgreso() {
     .map((row) => `<tr><td>${esc(formatDay(row.week))}</td><td>${fmtKg(row.kg)}</td><td>${row.reps}</td><td>${fmtKg(row.epley)}</td></tr>`)
     .join("");
   const name = rank.find((row) => row.id === selected)?.name || "Ejercicio";
+  const unit = kgUnit(EXERCISES[selected]);
   const historyBlock = `${
     weekRows
-      ? `<h3 class="small">Por semana</h3><table><thead><tr><th>Semana</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${weekRows}</tbody></table>`
+      ? `<h3 class="small">Por semana</h3><table><thead><tr><th>Semana</th><th>${unit}</th><th>reps</th><th>1RM</th></tr></thead><tbody>${weekRows}</tbody></table>`
       : ""
-  }${history ? `<h3 class="small">Días</h3><table><thead><tr><th>Día</th><th>kg</th><th>reps</th><th>1RM</th></tr></thead><tbody>${history}</tbody></table>` : ""}`;
+  }${history ? `<h3 class="small">Días</h3><table><thead><tr><th>Día</th><th>${unit}</th><th>reps</th><th>1RM</th></tr></thead><tbody>${history}</tbody></table>` : ""}`;
   return `<div class="head"><h1>Progreso</h1></div>
     ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
     <section class="card">
