@@ -290,6 +290,30 @@ export function sessionCounts(session) {
   return Object.values(session.exercises).some((ex) => (ex?.sets || []).some((s) => s && s.reps > 0));
 }
 
+export function loggedSetCount(session) {
+  let n = 0;
+  for (const ex of Object.values(session?.exercises || {})) n += (ex?.sets || []).filter(Boolean).length;
+  return n;
+}
+
+// La primera serie nueva marca el inicio. Corregir una serie ya guardada no mueve el reloj.
+export function noteSetTime(session, now = Date.now(), correcting = false) {
+  if (!session || correcting) return session;
+  if (!Number.isFinite(session.startedAt)) session.startedAt = now;
+  session.finishedAt = now;
+  return session;
+}
+
+export function sessionMinutes(session) {
+  if (loggedSetCount(session) < 2) return null;
+  const start = session?.startedAt;
+  const end = session?.finishedAt;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const minutes = Math.round((end - start) / 60000);
+  if (minutes < 1 || minutes > 180) return null;
+  return minutes;
+}
+
 export function plannedDays(fromISO, toISO) {
   if (fromISO > toISO) return [];
   const out = [];

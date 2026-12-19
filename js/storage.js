@@ -58,6 +58,8 @@ function normalizeSession(raw) {
     exercises,
   };
   if (typeof raw.makeupFor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.makeupFor)) session.makeupFor = raw.makeupFor;
+  if (Number.isFinite(raw.startedAt)) session.startedAt = raw.startedAt;
+  if (Number.isFinite(raw.finishedAt)) session.finishedAt = raw.finishedAt;
   return session;
 }
 
