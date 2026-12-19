@@ -42,7 +42,9 @@ import {
   prescription,
   progressionRank,
   routineIdFor,
+  noteSetTime,
   sessionCounts,
+  sessionMinutes,
   streakInfo,
   targetsFor,
   todayISO,
@@ -351,7 +353,10 @@ function confirmSet() {
     render();
     return;
   }
-  if (sets.length < ex.sets) sets.push(entry);
+  if (sets.length < ex.sets) {
+    sets.push(entry);
+    noteSetTime(session);
+  }
   const next = firstGap(session, routine);
   const finishedAll = next == null;
   if (!finishedAll) {
@@ -784,7 +789,8 @@ function renderHoy() {
         ${ui.note ? `<p class="error">${esc(ui.note)}</p>` : ""}
       </div>`
     : `<p><strong>Ejercicio listo.</strong></p>`;
-  const finished = allDone ? `<p class="done-line">Sesión anotada.</p>` : "";
+  const minutes = allDone ? sessionMinutes(session) : null;
+  const finished = allDone ? `<p class="done-line">Sesión anotada.${minutes ? ` ${minutes} min` : ""}</p>` : "";
   const warm = ui.exercise === 0 && !started ? `<p class="small">Calor: 10 min de bici.</p>` : "";
   const how = fold("Cómo se hace", `<ul class="cues">${ex.cues.map((cue) => `<li>${esc(cue)}</li>`).join("")}</ul>`);
   const lastLine = work ? `<p class="last">${esc(lastSummary(ex, work))}</p>` : `<p class="last">Primera vez.</p>`;
@@ -1314,7 +1320,11 @@ function renderProgreso() {
   const series = exerciseSeries(state.sessions, selected);
   const weeks = weeklyMax(state.sessions, selected);
   const history = series
-    .map((row) => `<tr><td>${esc(formatDay(row.date))}</td><td>${fmtKg(row.best.kg)}</td><td>${row.best.reps}</td><td>${fmtKg(row.best.e)}</td></tr>`)
+    .map((row) => {
+      const mins = sessionMinutes((state.sessions || []).find((session) => session.date === row.date));
+      const day = mins ? `${formatDay(row.date)} · ${mins} min` : formatDay(row.date);
+      return `<tr><td>${esc(day)}</td><td>${fmtKg(row.best.kg)}</td><td>${row.best.reps}</td><td>${fmtKg(row.best.e)}</td></tr>`;
+    })
     .join("");
   const weekRows = weeks
     .map((row) => `<tr><td>${esc(formatDay(row.week))}</td><td>${fmtKg(row.kg)}</td><td>${row.reps}</td><td>${fmtKg(row.epley)}</td></tr>`)
@@ -1382,9 +1392,16 @@ function renderConstancia() {
           ? "Seguís en ritmo."
           : "Con una sesión arranca.";
   const count = info.empty ? "" : `<b>${info.streak}</b> ${noun}. `;
+  const timed = (state.sessions || [])
+    .map((session) => ({ session, mins: sessionMinutes(session) }))
+    .filter((row) => row.mins)
+    .slice(-4)
+    .map((row) => `<p class="small">${esc(formatDay(row.session.date))} · ${row.mins} min</p>`)
+    .join("");
   return `<div class="head"><h1>Constancia</h1></div>
     <p class="streak-count">${count}${esc(warn)}</p>
     <div class="chain${info.missedInARow >= 2 ? " broke" : ""}" role="img" aria-label="${info.streak} sesiones seguidas">${nodes}</div>
+    ${timed}
     <p class="rule-line">${esc(PHRASES.neverTwo)}</p>
     ${fold("Por qué", `<p>${esc(PHRASES.ritual)}</p><p>${esc(PHRASES.minimum)}</p>`)}`;
 }

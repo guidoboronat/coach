@@ -22,6 +22,8 @@ import {
   pendingMakeup,
   qtyAsk,
   routineIdFor,
+  noteSetTime,
+  sessionMinutes,
   streakInfo,
   baseLoad,
   suggestion,
@@ -126,6 +128,26 @@ test("el sábado recupera el turno que falta y Comidas sigue libre", () => {
     ],
   };
   assert.equal(pendingMakeup(older, "2026-12-15"), null);
+});
+
+test("la duración sale de la primera y la última serie", () => {
+  const one = { exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } }, startedAt: 0, finishedAt: 10 * 60000 };
+  assert.equal(sessionMinutes(one), null);
+  const short = { exercises: { prensa: { sets: [{ kg: 40, reps: 8 }, { kg: 40, reps: 8 }] } }, startedAt: 0, finishedAt: 20 * 1000 };
+  assert.equal(sessionMinutes(short), null);
+  const long = { exercises: { prensa: { sets: [{ kg: 40, reps: 8 }, { kg: 40, reps: 8 }] } }, startedAt: 0, finishedAt: 181 * 60000 };
+  assert.equal(sessionMinutes(long), null);
+  const ok = { exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] }, plancha: { sets: [{ reps: 30 }] } }, startedAt: 1_000, finishedAt: 1_000 + 42.4 * 60000 };
+  assert.equal(sessionMinutes(ok), 42);
+  const session = { exercises: { prensa: { sets: [{ kg: 40, reps: 8 }, { kg: 40, reps: 8 }] } } };
+  noteSetTime(session, 5_000);
+  const finished = session.finishedAt;
+  noteSetTime(session, 5_000 + 30 * 60000, true);
+  assert.equal(session.finishedAt, finished);
+  assert.equal(session.startedAt, 5_000);
+  const old = migrate({ version: 1, sessions: [{ date: "2026-12-07", routine: "A", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }, { kg: 40, reps: 8 }] } } }] });
+  assert.equal(old.sessions[0].startedAt, undefined);
+  assert.equal(sessionMinutes(old.sessions[0]), null);
 });
 
 test("racha y dos faltas seguidas", () => {
