@@ -80,7 +80,7 @@ test("el domingo recupera el viernes A y el lunes sigue en B", () => {
   assert.equal(monday, "B");
   const state = { planStart: "2026-12-07", routineOverride: {}, sessions: [] };
   assert.deepEqual(pendingMakeup(state, "2026-12-13"), { date: "2026-12-11", routine: "A" });
-  assert.equal(pendingMakeup(state, "2026-12-12"), null);
+  assert.deepEqual(pendingMakeup(state, "2026-12-12"), { date: "2026-12-11", routine: "A" });
   assert.equal(pendingMakeup(state, "2026-12-14"), null);
   state.sessions.push({
     date: "2026-12-13",
@@ -88,17 +88,44 @@ test("el domingo recupera el viernes A y el lunes sigue en B", () => {
     makeupFor: "2026-12-11",
     exercises: { prensa: { sets: [{ kg: 40, reps: 10 }] } },
   });
-  assert.equal(pendingMakeup(state, "2026-12-13"), null);
+  assert.deepEqual(pendingMakeup(state, "2026-12-13"), { date: "2026-12-09", routine: "B" });
   assert.equal(routineIdFor("2026-12-14", state.planStart, state.routineOverride), monday);
   assert.equal(streakInfo(state, "2026-12-14").done.has("2026-12-11"), true);
   assert.equal(mealsKind("2026-12-13", false, true), "training");
   assert.equal(mealsKind("2026-12-13", false, false), "rest");
   assert.equal(mealsKind("2026-12-12", false, true), "free");
   const logged = { planStart: "2026-12-07", sessions: [{ date: "2026-12-11", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] };
-  assert.equal(pendingMakeup(logged, "2026-12-13"), null);
+  assert.deepEqual(pendingMakeup(logged, "2026-12-13"), { date: "2026-12-09", routine: "B" });
   const old = migrate({ version: 1, sessions: [{ date: "2026-12-07", routine: "A", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } }] });
   assert.equal(old.sessions[0].makeupFor, undefined);
   assert.equal(old.sessions[0].exercises.prensa.sets[0].kg, 40);
+});
+
+test("el sábado recupera el turno que falta y Comidas sigue libre", () => {
+  const empty = { planStart: "2026-12-07", sessions: [] };
+  assert.deepEqual(pendingMakeup(empty, "2026-12-19"), { date: "2026-12-18", routine: "B" });
+  const fridayDone = {
+    planStart: "2026-12-07",
+    sessions: [
+      { date: "2026-12-14", exercises: { hack: { sets: [{ kg: 20, reps: 8 }] } } },
+      { date: "2026-12-18", exercises: { hack: { sets: [{ kg: 20, reps: 8 }] } } },
+    ],
+  };
+  assert.deepEqual(pendingMakeup(fridayDone, "2026-12-19"), { date: "2026-12-16", routine: "A" });
+  assert.equal(mealsKind("2026-12-19", false, true), "free");
+  const tuesday = {
+    planStart: "2026-12-07",
+    sessions: [{ date: "2026-12-14", exercises: { hack: { sets: [{ kg: 20, reps: 8 }] } } }],
+  };
+  assert.deepEqual(pendingMakeup(tuesday, "2026-12-15"), { date: "2026-12-11", routine: "A" });
+  const older = {
+    planStart: "2026-12-07",
+    sessions: [
+      { date: "2026-12-11", exercises: { prensa: { sets: [{ kg: 40, reps: 8 }] } } },
+      { date: "2026-12-14", exercises: { hack: { sets: [{ kg: 20, reps: 8 }] } } },
+    ],
+  };
+  assert.equal(pendingMakeup(older, "2026-12-15"), null);
 });
 
 test("racha y dos faltas seguidas", () => {

@@ -1,4 +1,4 @@
-const CACHE = "entreno-14";
+const CACHE = "entreno-15";
 const SHELL = [
   "/",
   "/index.html",
