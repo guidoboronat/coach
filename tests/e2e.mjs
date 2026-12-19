@@ -10,6 +10,11 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, devi
 await page.clock.install({ time: new Date(2026, 11, 7, 19, 0, 0) });
 await page.goto(base);
 await page.waitForSelector("[data-current-exercise]");
+assert.match(await page.locator("[data-current-set]").innerText(), /Peso/);
+assert.doesNotMatch(await page.locator("[data-current-set]").innerText(), /c\/u/);
+await page.locator("[data-action=goto][data-index='4']").click();
+assert.match(await page.locator("[data-current-set]").innerText(), /Peso \(kg c\/u\)/);
+await page.locator("[data-action=goto][data-index='0']").click();
 assert.equal(await page.locator("[data-field=kg]").inputValue(), "40");
 assert.equal(await page.locator("[data-field=reps]").inputValue(), "10");
 
@@ -153,6 +158,12 @@ await page.locator("[data-tab=progreso]").click();
 await page.locator("#weight-input").fill("86,5");
 await page.locator("[data-action=save-weight]").click();
 await page.waitForSelector("text=Prensa de piernas");
+assert.match(await page.locator("[data-action=prog][data-id=prensa]").innerText(), /Máx\. estimado: .* kg/);
+assert.doesNotMatch(await page.locator("[data-action=prog][data-id=prensa]").innerText(), /c\/u/);
+await page.locator("[data-action=prog][data-id=rdl]").click();
+assert.match(await page.locator("[data-action=prog][data-id=rdl]").innerText(), /Máx\. estimado: .* kg c\/u/);
+await page.locator("summary", { hasText: "Historial" }).click();
+assert.match(await page.locator("table").first().innerText(), /kg c\/u/);
 await page.screenshot({ path: `${shots}/screenshot_progreso_ranking.png` });
 
 await page.locator("[data-tab=constancia]").click();
